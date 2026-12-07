@@ -1,526 +1,106 @@
-# RotiHai Mobile App
-
-A partner-first Expo mobile application for the RotiHai food delivery platform. This app enables restaurant partners to manage orders, track deliveries, view earnings, and handle subscriptions.
-
-## Table of Contents
-
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [Core Architecture](#core-architecture)
-- [File Descriptions](#file-descriptions)
-- [Technologies & Libraries](#technologies--libraries)
-- [Current Status](#current-status)
-- [Getting Started](#getting-started)
-
-## Tech Stack
-
-- **Framework:** Expo + React Native + TypeScript
-- **Navigation:** React Navigation
-- **State Management:** TanStack Query (planned)
-- **API Client:** Axios with interceptors
-- **Storage:** expo-secure-store for secure session storage
-- **WebSocket:** Native WebSocket for real-time updates
-- **Notifications:** expo-notifications for push notifications
-
-## Project Structure
-
-```
-src/
-├── application/              # Business logic & use cases
-│   └── partner/
-│       ├── auth/             # Partner authentication logic
-│       └── orders/           # Order management operations
-├── core/                     # Core utilities & infrastructure
-│   ├── api/                  # API client & types
-│   ├── auth/                 # Authentication & token management
-│   ├── config/               # Configuration & environment
-│   ├── errors/               # Custom error classes
-│   ├── notifications/        # Push notification handling
-│   ├── providers/            # React context providers
-│   ├── storage/              # Secure storage wrapper
-│   └── websocket/            # WebSocket connection manager
-└── presentation/             # UI screens & navigation
-    └── partner/
-        ├── navigation/       # Navigation configuration
-        └── screens/          # Partner app screens
-```
-
-## Core Architecture
-
-The app follows a **layered architecture** with clear separation of concerns:
-
-### 1. **Presentation Layer** (`/src/presentation`)
-Handles all UI components and screens. This layer is responsible for:
-- Displaying data to users
-- Handling user interactions
-- Managing navigation flows
-- Contains no business logic
-
-### 2. **Application Layer** (`/src/application`)
-Contains business logic and use cases. This layer:
-- Orchestrates API calls and data flow
-- Handles complex operations like login, order acceptance
-- Bridges presentation and core layers
-- Keeps screens focused on rendering
-
-### 3. **Core Layer** (`/src/core`)
-Infrastructure and cross-cutting concerns:
-- **API Client:** Centralized HTTP client with auth interceptors
-- **Auth Management:** Session, token, and authentication state
-- **WebSocket Manager:** Real-time event handling
-- **Storage:** Secure credential storage
-- **Configuration:** Environment and app settings
-
----
-
-## File Descriptions
-
-### Root Level Files
-
-#### `App.tsx`
-**Purpose:** Main application entry point and auth gate
-- Restores user session on app startup
-- Conditionally renders auth screen or app navigator based on authentication state
-- Manages WebSocket connection lifecycle tied to auth state
-- Shows loading spinner during session restoration
-
-#### `app.json`
-**Purpose:** Expo configuration file
-- Defines app metadata (name, version, slug)
-- Configures platform-specific settings (iOS, Android, Web)
-- Sets up adaptive icons for Android
-- Defines app styling preferences (light mode)
-
-#### `package.json`
-**Purpose:** Node.js project configuration
-- Lists all dependencies and versions
-- Defines dev scripts (start, android, ios, web)
-- Specifies package metadata and entry point
-
-#### `tsconfig.json`
-**Purpose:** TypeScript compiler configuration
-- Enables strict type checking
-- Configures module resolution and output settings
-
-#### `index.ts`
-**Purpose:** Main entry file for the application
-
----
-
-### Core Layer Files
-
-#### **Authentication** (`/src/core/auth`)
-
-##### `AuthManager.ts`
-**Purpose:** Central authentication orchestration
-- `login(credentials)` - Sends login request, stores session
-- `restoreSession()` - Retrieves stored session on app startup
-- `logout()` - Clears session and removes stored data
-- `refreshToken()` - Refreshes expired access token
-- **Key Concept:** Singleton pattern managing auth state
-
-##### `TokenManager.ts`
-**Purpose:** Secure token persistence
-- `saveSession()` - Stores encrypted session in secure storage
-- `getSession()` - Retrieves session from secure storage
-- `clearSession()` - Removes session data
-- `getAuthorizationHeader()` - Formats auth header for API requests
-- **Key Concept:** Uses expo-secure-store for encryption at rest
-
-##### `SessionManager.ts`
-**Purpose:** Session lifecycle management
-- Handles session expiration and renewal
-- Monitors session validity
-- Triggers logout on session expiration
-
-##### `auth.types.ts`
-**Purpose:** TypeScript type definitions for auth
-- `AuthSession` - Session data structure with tokens and user info
-- `LoginRequest` - Login credentials structure
-- `LoginResponse` - Server response after successful login
-
-#### **API Client** (`/src/core/api`)
-
-##### `ApiClient.ts`
-**Purpose:** Centralized HTTP client with interceptors
-- Creates axios instance with base URL and timeout
-- **Request Interceptor:** Automatically adds Authorization header with token
-- **Response Interceptor:** Transforms errors into typed ApiError objects
-- Methods: `get()`, `post()`, `put()`, `patch()`
-- **Key Concept:** Single point for all API communication
-
-##### `partnerApi.ts`
-**Purpose:** Partner-specific API endpoints
-- Wraps ApiClient for partner operations
-- Provides typed methods for partner routes
-- Examples: getOrders(), acceptOrder(), rejectOrder()
-
-##### `partner.types.ts` & `partnerTypes.ts`
-**Purpose:** TypeScript interfaces for partner data structures
-- Partner profile types
-- Order types with status and details
-- Request/response shapes for type safety
-
-##### `subscription.types.ts`
-**Purpose:** TypeScript interfaces for subscriptions
-- Subscription plan structures
-- Billing and pricing information
-
-#### **WebSocket Manager** (`/src/core/websocket`)
-
-##### `PartnerWebSocketManager.ts`
-**Purpose:** Real-time event connection
-- Singleton pattern managing WebSocket lifecycle
-- `connect(token)` - Establishes WebSocket connection with auth token
-- `disconnect()` - Closes connection gracefully
-- `subscribe(listener)` - Registers callback for events
-- **Features:**
-  - Automatic reconnection with exponential backoff
-  - Event parsing and listener notification
-  - Manual disconnection prevents auto-reconnect
-- **Use Case:** Receive real-time order notifications, status updates
-
-#### **Storage** (`/src/core/storage`)
-
-##### `secureStore.ts`
-**Purpose:** Wrapper around expo-secure-store
-- Encrypts sensitive data at rest (tokens, sessions)
-- Platform-specific: Uses native iOS Keychain and Android Keystore
-- Prevents token theft if device is compromised
-
-#### **Configuration** (`/src/core/config`)
-
-##### `env.ts`
-**Purpose:** Environment variable management
-- Loads API base URL, WebSocket URL from environment
-- Provides fallback values for development
-- Centralizes all configuration in one place
-
-##### `appConfig.ts`
-**Purpose:** App-level configuration
-- Feature flags
-- API timeouts
-- App-wide constants
-
-#### **Error Handling** (`/src/core/errors`)
-
-##### `ApiError.ts`
-**Purpose:** Custom error class for API failures
-- Extends Error with status codes and error types
-- Enables typed error handling in components
-- Provides clear error messages to users
-
-#### **Providers** (`/src/core/providers`)
-
-##### `AppProviders.tsx`
-**Purpose:** Root context providers wrapper
-- Wraps entire app with necessary providers
-- Includes React Query, theme providers
-- Centralizes provider setup
-
-##### `QueryProvider.tsx`
-**Purpose:** TanStack Query (React Query) configuration
-- Sets up query client with caching strategy
-- Configures retry logic and stale time
-- Manages server state across the app
-
-#### **Notifications** (`/src/core/notifications`)
-
-##### `PushNotificationManager.ts`
-**Purpose:** Push notification registration and handling
-- Registers device with push notification service
-- Handles notification received events
-- Handles notification tap/interaction events
-
-##### `NotificationHandler.ts`
-**Purpose:** Notification logic and routing
-- Routes notifications to appropriate screens
-- Manages notification permissions
-- Parses notification data
-
----
-
-### Application Layer Files
-
-#### **Partner Orders** (`/src/application/partner/orders`)
-
-These classes implement order management business logic:
-
-##### `GetPartnerOrders.ts`
-- `execute()` - Fetches all orders for the logged-in partner
-- Returns list of orders with status, items, delivery info
-- Used by OrdersScreen to populate order list
-
-##### `AcceptOrder.ts`
-- `execute(orderId)` - Accepts a pending order
-- Updates order status on server
-- Triggers UI update to reflect acceptance
-
-##### `RejectOrder.ts`
-- `execute(orderId, reason)` - Rejects an order with optional reason
-- Sends rejection reason to backend
-- Updates partner's rejection history
-
-##### `UpdateOrderStatus.ts`
-- `execute(orderId, status)` - Updates order to new status
-- Examples: "preparing", "ready", "on_delivery", "delivered"
-- Notifies customer of status change
-
-#### **Partner Auth** (`/src/application/partner/auth`)
-
-##### `LoginPartner.ts`
-**Purpose:** Partner login orchestration
-- Calls AuthManager.login() with credentials
-- Handles login errors gracefully
-- Sets up authenticated session
-- Triggers WebSocket connection on successful login
-
----
-
-### Presentation Layer Files
-
-#### **Navigation** (`/src/presentation/partner/navigation`)
-
-##### `PartnerAppNavigator.tsx`
-**Purpose:** Main navigation structure for authenticated partners
-- Defines tab/stack navigation hierarchy
-- Routes to all partner screens
-- Manages navigation state and transitions
-
-#### **Screens** (`/src/presentation/partner/screens`)
-
-These components render the UI and handle user interactions:
-
-##### `AuthScreen.tsx`
-**Purpose:** Login screen for partners
-- Email/password input fields
-- Login button that calls LoginPartner use case
-- Error message display
-- Links to registration/forgot password (if applicable)
-
-##### `HomeScreen.tsx` (PartnerHomeScreen.tsx)
-**Purpose:** Dashboard showing partner overview
-- Quick stats (pending orders, today's earnings)
-- Recent orders list
-- Call-to-action buttons for common actions
-- Links to detailed screens
-
-##### `OrdersScreen.tsx`
-**Purpose:** List of all orders
-- Displays orders with status indicators
-- Filter/sort options
-- Pull-to-refresh to reload orders
-- Tap to view order details
-
-##### `OrderDetailScreen.tsx` / `OrdersDetailScreen.tsx`
-**Purpose:** Detailed view of a single order
-- Full order information (items, customer, address)
-- Current status with timeline
-- Action buttons (accept, reject, mark ready, etc.)
-- Customer contact options
-
-##### `MenuScreen.tsx`
-**Purpose:** Restaurant menu management
-- View/edit menu items
-- Update prices and availability
-- Add new items
-- Toggle item active status
-
-##### `EarningsScreen.tsx`
-**Purpose:** Financial information for partner
-- Today's earnings
-- Weekly/monthly earnings charts
-- Breakdown by order
-- Payment history
-
-##### `ProfileScreen.tsx`
-**Purpose:** Partner profile information
-- Restaurant name and details
-- Contact information
-- Bank/payment details
-- Profile picture
-
-##### `SettingsScreen.tsx`
-**Purpose:** App and account settings
-- Notification preferences
-- Operating hours
-- Language/theme selection
-- Help and support links
-
-##### `SubscriptionsScreen.tsx`
-**Purpose:** Subscription management
-- Current subscription plan
-- Features included
-- Upgrade/downgrade options
-- Billing history
-
-##### `PartnerMoreScreen.tsx`
-**Purpose:** Additional options menu
-- Account settings
-- Help & support
-- About app
-- Logout
-
----
-
-## Technologies & Libraries
-
-### Core Dependencies
-
-| Library | Version | Purpose |
-|---------|---------|---------|
-| `expo` | ~57.0.25 | Cross-platform mobile framework |
-| `react-native` | 0.86.3 | Native mobile UI framework |
-| `react` | 19.2.3 | UI component library |
-| `axios` | ^1.12.2 | HTTP client for API calls |
-| `@react-navigation/native` | ^7.1.17 | App navigation |
-| `@react-navigation/bottom-tabs` | ^7.4.7 | Partner tab navigation |
-| `expo-status-bar` | ~57.0.1 | Status bar management |
-| `expo-secure-store` | ~57.0.4 | Encrypted session storage |
-| `react-native-screens` | ~4.26.0 | Native navigation screens |
-| `react-native-safe-area-context` | ~5.7.0 | Safe-area layout support |
-
-### Dev Dependencies
-
-| Library | Version | Purpose |
-|---------|---------|---------|
-| `typescript` | ~6.0.3 | Static type checking |
-| `@types/react` | ~19.2.2 | React type definitions |
-
----
-
-## Current Status
-
-The mobile app currently includes partner login, dashboard metrics, order actions,
-menu availability and fulfillment controls, earnings, subscription history, restaurant
-status/pre-order settings, and profile viewing. The main web partner module has
-additional workflows that are not yet present in the mobile app: profile/password
-editing, subscription delivery status updates, and subscription availability/leave
-management. Push notifications also require a server endpoint and mobile registration
-flow before they can be considered supported.
-
----
-
-## Getting Started
-
-### Prerequisites
-- Node.js and npm
-- An Expo account and EAS CLI access to build an installable APK
-- Android phone with network access to the RotiHai API
-- For local API testing, the phone and API host must be on the same Wi-Fi network
-
-### Installation
-
-Create `.env.local` in this project and point it at a reachable RotiHai server. On a
-physical phone, use the computer's LAN IP address, not `localhost` or `127.0.0.1`.
-The WebSocket URL is derived from the API URL when it is not set separately.
-
-```powershell
-@'
-EXPO_PUBLIC_API_BASE_URL=http://192.168.1.25:5000
-# Optional if WebSockets use a different host:
-# EXPO_PUBLIC_WS_BASE_URL=ws://192.168.1.25:5000
-'@ | Set-Content .env.local
-npm install
-npm start
+# RotiHai Partner Mobile
+
+This app is the kitchen operations console for approved Home Chefs and Hotels/Restaurants. It lets the kitchen review and prepare its own orders, manage availability, view subscription work, and read amounts provided by the shared RotiHai backend. Onboarding, compliance and menu application edits use the Web application where configured.
+
+## Current implementation status
+
+| Feature | Status and location | Backend / last evidence |
+| --- | --- | --- |
+| Application, identity and compliance | Web handoff from Auth, Profile and Menu. Native readiness summary. | Feature-gated Web origin, handoff and readiness endpoints. No provider/application acceptance was run. |
+| Kitchen sign-in and session | Implemented in AuthScreen and AuthManager, with persisted kitchen identity. | Partner authentication and protected routes. Source/type check. |
+| Dashboard and Orders | Implemented native kitchen metrics, order filters and status/preparation interactions. | Dashboard/orders, kitchen ownership and allowed transitions. Source/type check. |
+| Menu and variants | Implemented native list, operation controls and Hotel agreed/listing distinction. | Kitchen products and independent size values. Web review owns price edits. Source/type check. |
+| Hybrid and self-delivery | Conditional native controls and agreement review. | Enabled backend policy, saved entitlement and expected revision. The app cannot enable a commercial policy on its own. |
+| Earnings and tax documents | Implemented server-driven earnings and issued Partner records where enabled. | Income report and business-invoice endpoints. Unknown Hotel amount is marked for review. No transfer or settlement proof created by the app. |
+| Subscriptions | Implemented prep/drop, plan/log and availability sections. | Occurrence-based APIs and kitchen scheduling. Source/type check. |
+| Alerts, sound and push | Local notification/alarm behavior and remote registration are separate. | WebSocket/inbox versus provider-backed push. This documentation run did not deliver remote push or run a device alarm. |
+| Profile and settings | Implemented account, operational settings and logout entry points. | Profile, chef status, preorder settings and password change API. |
+
+## Stack and architecture
+
+| Package | Declared version |
+| --- | --- |
+| expo | ~58.0.23 |
+| react | 19.3.0 |
+| react-native | 0.88.1 |
+| typescript | ~6.0.3 |
+| @react-navigation/native | ^7.1.17 |
+| @react-navigation/bottom-tabs | ^7.4.7 |
+| axios | ^1.12.2 |
+| expo-secure-store | ~58.0.2 |
+| expo-notifications | ~58.1.8 |
+| expo-audio | ~58.0.11 |
+| expo-device | ~58.0.5 |
+| expo-build-properties | ~58.0.12 |
+
+TypeScript uses strict Expo configuration. The app uses React component state and service/provider modules. It has no payment SDK or native map dependency in the inspected manifest. Node test-runner command is declared but points to files missing in this worktree.
+
+```text
+App.tsx                         session gate, navigation and notifications
+src/presentation/partner/       tab navigator, kitchen screens, theme and operational UI
+src/application/partner/        login and order actions
+src/core/api/                   Axios client and typed Partner contracts
+src/core/auth/                  token, session logic and Web handoff
+src/core/notifications/         push registration and local alarm handling
+src/core/websocket/             kitchen socket lifecycle
+assets/                         brand and kitchen alert media
 ```
 
-Allow the API port through the computer's firewall and ensure the server listens on an
-interface reachable from the phone. Expo's tunnel only serves the development bundle;
-it does not expose the API server. For a production build, use an HTTPS API endpoint.
+[Navigation, screen states and exact API groups](docs/SCREENS_AND_API.md) · [Package](package.json) · [Dynamic Expo config](app.config.js) · [TypeScript](tsconfig.json)
 
-### Build and install an Android APK
+## Navigation and operational flow
 
-1. Install project dependencies, sign in to EAS with `npx eas-cli login`, then run
-   `npx eas-cli build:configure` once for this Expo project.
-2. The `preview` and `production` profiles in `eas.json` use the production API host.
-   Set `EXPO_PUBLIC_WS_BASE_URL` in the matching EAS environment only if the WebSocket
-   host differs from the API host.
-3. Build the internal-test APK:
-
-   ```powershell
-   npm run build:android:apk
-   ```
-
-4. When the build completes, download the APK from the EAS build page and transfer it
-   to the phone. Open the APK and allow installation from that source if Android asks.
-5. Open **RotiHai Partner**, sign in with a partner account, and exercise the checklist
-   below. The `preview` build permits cleartext HTTP for local-network testing; the
-   `production` profile disables it and should use HTTPS/WSS.
-
-For local development without an APK, run `npm start`, scan the QR code with Expo Go,
-and keep the phone and development computer on the same network.
-
-### On-device smoke test
-
-- Login succeeds and a relaunch restores the session.
-- Home metrics, orders, menu, earnings, and subscriptions load from the intended API.
-- Accept/reject an eligible test order and mark an accepted order prepared.
-- Change a test product's availability/fulfillment mode and confirm the change in the
-  main partner module.
-- Change restaurant status and next-day pre-order opening time, then confirm the values
-  in the main partner module.
-- Pull to refresh, check behavior on Wi-Fi/mobile data changes, and log out.
+```mermaid
+flowchart TD
+  Start["Restore app session"] --> Login["Partner sign-in"]
+  Start --> Home["Home"]
+  Login --> Home
+  Login --> Web["Configured Web application"]
+  Home --> Orders["Orders and managed delivery"]
+  Home --> Menu["Menu and sizes"]
+  Menu --> Web
+  Home --> Subs["Subscriptions"]
+  Home --> More["More: profile, delivery, earnings, settings, alerts"]
+  More --> Web
+  More --> Login
 ```
 
----
+The five tabs share the authenticated kitchen identity. Order events refresh the server state; a notification opens an existing Orders route. The Web application uses a validated origin and, for a signed-in kitchen where supported, a short-lived handoff. Home Chef/Hotel application facts and consent belong to the onboarding workflow. The native delivery agreement panel reports separately managed terms. Hotel supplier values and customer list values are two distinct amounts. Earnings summaries do not establish real bank payout. There is no native settlement execution, tax administration or selling-price editor.
 
-## API Integration Guide
+## Authentication, privacy and failure behavior
 
-### Making API Calls
+Username/password login returns an access token plus kitchen identity. SecureStore-backed token/session modules validate the restoration context, and logout clears the session and disconnects private surfaces. Refresh support is exposed by AuthManager. API authorization is enforced by the backend. Configured Web origin and the handoff token must never appear in diagnostics or screenshots. Notification permissions and the configured Android build are prerequisites for local alarm/push use. Physical delivery, remote push, application consent and settlement are independent verification surfaces.
 
-The `ApiClient` automatically handles authentication:
+## Local development and builds
 
-```typescript
-import { apiClient } from './core/api/ApiClient';
+1. Install package-lock dependencies with `npm ci`. Use the Android SDK and a JDK/Gradle combination compatible with the generated Expo native project. Run `npm start` or `npm run android` to start Expo for the configured target. A native development build is required for native-only integrations. An emulator's host is typically `10.0.2.2`; when using USB on a phone request an authorized reverse mapping, for example `adb reverse tcp:5002 tcp:5002`.
+2. Set `EXPO_PUBLIC_API_BASE_URL` to an approved API, `EXPO_PUBLIC_WS_BASE_URL` when the socket origin is separate, `EXPO_PUBLIC_APP_ENV` to the intended environment and `EXPO_PUBLIC_PARTNER_WEB_URL` when onboarding Web is available. Example device-local origin `http://127.0.0.1:5002` requires reverse or an actual listener on the device. Keep public Expo settings free of keys/passwords.
+3. If sign-in/setup is missing, check build mode, API and Web origin eligibility. If orders are stale, refresh the authenticated list and check socket reachability. If alerts fail, verify notification permission, channel and native audio/push setup separately.
 
-// GET request
-const orders = await apiClient.get<Order[]>('/api/partner/orders');
+[Expo config](app.config.js) sets Android application ID `com.rotihai.partner`; the app manifest labels version 1.0.0. [EAS profiles](eas.json) declare internal preview APK and production app bundle. `npm run build:android:apk` invokes an EAS preview build. EAS credentials and versioning are controlled by the account owner and release workflow. Inspect the profile’s endpoint and signing configuration before scheduling a build. This documentation run did not invoke EAS builds, generate a release or verify store signing.
 
-// POST request
-const response = await apiClient.post('/api/partner/auth/login', credentials);
-```
+## Testing and known issues
 
-### WebSocket Events
+- `npm run typecheck` passed. The checked-out package test targets are missing, so `npm test` is blocked in this worktree. The separate main checkout contains historical tests and documentation that were left untouched.
+- Native availability, Web setup/review, live Android push and order alarm playback still need device/authorized integration verification in this development branch.
+- Unknown Hotel payout amounts require review. This client cannot resolve legacy supplier data or authorize payment by presenting order data.
 
-Subscribe to real-time events:
+## Planned enhancements
 
-```typescript
-import { PartnerWebSocketManager } from './core/websocket/PartnerWebSocketManager';
+There is no new roadmap in this reference. Release and test-suite gaps are verification work and do not imply planned application features.
 
-const wsManager = PartnerWebSocketManager.getInstance();
+## Documentation index
 
-const unsubscribe = wsManager.subscribe((event) => {
-  console.log('Received event:', event);
-});
+- [Partner navigation, screens and API integration](docs/SCREENS_AND_API.md)
+- [Environment and socket source](src/core/config/env.ts)
+- [Notification registration source](src/core/notifications/PushNotificationManager.ts)
 
-// Stop listening
-unsubscribe();
-```
+## Verification baseline
 
----
+Verification date **2026-12-08 IST**. These describe the inspected development working tree, including changes beyond HEAD. Builds, device behavior and provider integration require separate evidence. Branch `codex/gst-partner-finance`, HEAD `029e38aa13ccfca017d5ca85b348a1cee75aa23b`.
 
-## Environment Variables
+### Documentation validation
 
-Set these in `.env.local` for local runs or in the EAS `preview`/`production`
-environment for cloud builds:
-
-```
-EXPO_PUBLIC_API_BASE_URL=https://your-api-host
-EXPO_PUBLIC_WS_BASE_URL=wss://your-api-host
-```
-
----
-
-## Contributing
-
-1. Create a feature branch: `git checkout -b feature/your-feature`
-2. Commit changes: `git commit -m "Add your feature"`
-3. Push to branch: `git push origin feature/your-feature`
-4. Open a Pull Request
-
----
-
-## License
-
-See LICENSE file for details.
+- Cross-checked 5 registered routes, screen source references, API endpoints and 12 declared dependency versions against this checkout. All 20 relative links in the changed Markdown resolved. Checked the 11 Mermaid edges for the flowchart syntax used here.
+- Matched the documented npm commands to package scripts. The testing section records the commands exercised. Build and startup instructions were checked against source and configuration.
+- Reviewed the new documentation for credentials and personal information.
