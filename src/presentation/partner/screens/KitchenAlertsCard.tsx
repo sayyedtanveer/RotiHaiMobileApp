@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Device from 'expo-device';
 import { kitchen as c } from '../theme';
-import { enablePartnerAlerts, hasPartnerAlertRegistration, pushConfigured } from '../../../core/notifications/PushNotificationManager';
+import { customAlarmEnabled, enablePartnerAlerts, hasPartnerAlertRegistration, pushConfigured } from '../../../core/notifications/PushNotificationManager';
 
 type Status = 'checking' | 'off' | 'ready' | 'blocked' | 'unavailable';
 
 export function KitchenAlertsCard({ disabled }: { disabled: boolean }) {
   const [status, setStatus] = useState<Status>('checking');
+  const [alarm, setAlarm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -22,7 +23,9 @@ export function KitchenAlertsCard({ disabled }: { disabled: boolean }) {
         const notifications: typeof import('expo-notifications') = require('expo-notifications');
         const permission = await notifications.getPermissionsAsync();
         const registered = await hasPartnerAlertRegistration();
+        const custom = registered && await customAlarmEnabled();
         if (!mounted) return;
+        setAlarm(custom);
         setStatus(!permission.granted && !permission.canAskAgain ? 'blocked' : permission.granted && registered ? 'ready' : 'off');
       } catch {
         if (mounted) setStatus('off');
@@ -32,6 +35,21 @@ export function KitchenAlertsCard({ disabled }: { disabled: boolean }) {
     const listener = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
     return () => { mounted = false; listener.remove(); };
   }, []);
+
+  async function changeSound() {
+    setSaving(true);
+    setError('');
+    try {
+      await enablePartnerAlerts(!alarm);
+      const enabled = await customAlarmEnabled();
+      if (enabled === alarm) setError('Sound change unavailable. Your previous alerts are still active.');
+      setAlarm(enabled);
+    } catch {
+      setError('Could not change the kitchen alert. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function enable() {
     setSaving(true);
@@ -74,7 +92,15 @@ export function KitchenAlertsCard({ disabled }: { disabled: boolean }) {
         </View>
       </View>
       <Text style={s.body}>{copy[1]}</Text>
-      {error && status !== 'ready' ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
+      {status === 'ready' && Platform.OS === 'android' ? (
+        <>
+          <Text style={s.body}>New orders use {alarm ? 'the kitchen alarm' : 'your original notification channel'}. Android sound settings still apply.</Text>
+          <Pressable accessibilityRole="button" disabled={saving || disabled} style={s.button} onPress={() => void changeSound()}>
+            <Text style={s.buttonText}>{saving ? 'Saving…' : alarm ? 'Use original channel' : 'Use kitchen alarm'}</Text>
+          </Pressable>
+        </>
+      ) : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
       {status === 'off' || status === 'blocked' ? (
         <Pressable accessibilityRole="button" accessibilityState={{ busy: saving, disabled: disabled || saving }}
           disabled={disabled || saving}

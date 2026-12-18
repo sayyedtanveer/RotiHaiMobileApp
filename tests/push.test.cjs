@@ -41,7 +41,7 @@ function setup() {
     axios:{post:async (url,body,config)=>{
       calls.push({url,body,config});
       if(!state.online) throw Error('offline');
-      return {data:{registrationId:state.token,revocationSecret:'secret-'+state.token}};
+      return {data:{registrationId:state.token,alarmChannelVersion:body.alarmChannelVersion,revocationSecret:'secret-'+state.token}};
     }}
   };
   const source=fs.readFileSync('src/core/notifications/PushNotificationManager.ts','utf8');
@@ -57,6 +57,21 @@ function setup() {
   vm.runInNewContext(compiled,{exports,require:name=>{assert.ok(name in imports,name);return imports[name]},process:{env:{}}});
   return {api:exports,state,calls,storage,channels};
 }
+
+test('custom alarm needs explicit consent and survives refresh until switched back',async()=>{
+  const {api,channels,calls}=setup();
+  await api.enablePartnerAlerts();
+  assert.equal(calls[0].body.alarmChannelVersion,1);
+  await api.enablePartnerAlerts(true);
+  assert.equal(channels.at(-1).id,'kitchen-incoming-v2');
+  assert.equal(channels.at(-1).sound,'rotihai_kitchen_order.wav');
+  assert.equal(await api.customAlarmEnabled(),true);
+  await api.refreshPartnerAlerts();
+  assert.equal(calls.at(-1).body.alarmChannelVersion,2);
+  await api.enablePartnerAlerts(false);
+  assert.equal(calls.at(-1).body.alarmChannelVersion,1);
+  assert.equal(await api.customAlarmEnabled(),false);
+});
 
 test('denied permission sends no device registration',async()=>{
   const {api,state,calls}=setup();
