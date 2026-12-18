@@ -1,51 +1,33 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-
+import React from 'react';
+import { View } from 'react-native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { KitchenTabs } from '../navigation/PartnerAppNavigator';
+import { KitchenPage, KitchenTabsStrip, ScreenHeading, ui } from '../KitchenUI';
 import { ProfileScreen } from './ProfileScreen';
 import { SettingsScreen } from './SettingsScreen';
-import { SubscriptionsScreen } from './SubscriptionsScreen';
+import { DeliveryAgreementScreen } from './DeliveryAgreementScreen';
+import { EarningsScreen } from './EarningsScreen';
+import { KitchenAlertsCard } from './KitchenAlertsCard';
 
-type MoreSection = 'profile' | 'subscriptions' | 'settings';
-
-const SECTIONS: { key: MoreSection; label: string }[] = [
+export type MoreSection = 'profile' | 'delivery' | 'earnings' | 'settings' | 'alerts';
+const sections: { key: MoreSection; label: string }[] = [
   { key: 'profile', label: 'Profile' },
-  { key: 'subscriptions', label: 'Subscriptions' },
+  { key: 'delivery', label: 'Delivery agreement' },
+  { key: 'earnings', label: 'Earnings' },
   { key: 'settings', label: 'Settings' },
+  { key: 'alerts', label: 'Alerts' },
 ];
 
-export function PartnerMoreScreen({ onLoggedOut }: { onLoggedOut: () => void }) {
-  const [section, setSection] = useState<MoreSection>('profile');
-
-  return (
-    <View style={styles.container}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionBar}>
-        {SECTIONS.map((item) => (
-          <Pressable
-            key={item.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: section === item.key }}
-            onPress={() => setSection(item.key)}
-            style={[styles.sectionButton, section === item.key && styles.sectionButtonSelected]}
-          >
-            <Text style={[styles.sectionText, section === item.key && styles.sectionTextSelected]}>{item.label}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-      <View style={styles.content}>
-        {section === 'profile' ? <ProfileScreen onLoggedOut={onLoggedOut} /> : null}
-        {section === 'subscriptions' ? <SubscriptionsScreen /> : null}
-        {section === 'settings' ? <SettingsScreen /> : null}
-      </View>
+export function PartnerMoreScreen({ navigation, route, onLoggedOut }: BottomTabScreenProps<KitchenTabs, 'More'> & { onLoggedOut: () => void }) {
+  const section = route.params?.section ?? 'profile';
+  return <View style={ui.screen}>
+    <View style={[ui.page, { paddingBottom: 0 }]}>
+      <KitchenTabsStrip options={sections} active={section} onChange={value => navigation.setParams({ section: value })} />
     </View>
-  );
+    {section === 'profile' ? <ProfileScreen onLoggedOut={onLoggedOut} /> : null}
+    {section === 'delivery' ? <DeliveryAgreementScreen /> : null}
+    {section === 'earnings' ? <EarningsScreen /> : null}
+    {section === 'settings' ? <SettingsScreen /> : null}
+    {section === 'alerts' ? <KitchenPage><ScreenHeading title="Notifications" /><KitchenAlertsCard disabled={false} /></KitchenPage> : null}
+  </View>;
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f7f7f7' },
-  sectionBar: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 14, gap: 8, backgroundColor: '#fff', borderBottomWidth: 1, borderColor: '#e5e7eb' },
-  sectionButton: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, backgroundColor: '#f2f4f7' },
-  sectionButtonSelected: { backgroundColor: '#e5f4ec' },
-  sectionText: { color: '#667085', fontSize: 12, fontWeight: '700' },
-  sectionTextSelected: { color: '#16794d' },
-  content: { flex: 1 },
-});

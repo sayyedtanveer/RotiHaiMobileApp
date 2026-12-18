@@ -2,6 +2,7 @@ import { ENV } from '../config/env';
 
 export type PartnerWebSocketEvent = {
   type?: string;
+  orderId?: string;
   data?: unknown;
   message?: string;
 };
@@ -65,8 +66,8 @@ export class PartnerWebSocketManager {
       }
     };
 
-    this.socket.onerror = (event) => {
-      console.warn('Partner websocket error:', event);
+    this.socket.onerror = () => {
+      console.warn('Partner websocket connection error');
     };
 
     this.socket.onclose = () => {

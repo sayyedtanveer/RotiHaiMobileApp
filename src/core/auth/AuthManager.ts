@@ -1,18 +1,19 @@
 import { apiClient } from '../api/ApiClient';
 import { TokenManager } from './TokenManager';
-import { AuthSession, LoginRequest, LoginResponse } from './auth.types';
+import type { AuthSession, LoginRequest, LoginResponse } from './auth.types';
 
 export class AuthManager {
   static async login(credentials: LoginRequest): Promise<AuthSession> {
     const response = await apiClient.post<LoginResponse>('/api/partner/auth/login', credentials);
+    const identity = response.partner ?? response.user;
 
+    if (!response.accessToken || !identity?.chefId || !(response.partner?.id ?? response.user?.partnerId)) throw new Error('Incomplete partner identity. Please sign in again.');
     const session: AuthSession = {
       accessToken: response.accessToken,
-      partnerId: response.user?.partnerId,
-      chefId: response.user?.chefId,
-      username: response.user?.username,
+      partnerId: response.partner?.id ?? response.user?.partnerId,
+      chefId: identity?.chefId,
+      username: identity?.username,
       isAuthenticated: true,
-      expiresAt: Date.now() + 1000 * 60 * 90,
     };
 
     await TokenManager.saveSession(session);
@@ -23,6 +24,10 @@ export class AuthManager {
     const session = await TokenManager.getSession();
     if (!session?.accessToken) return null;
 
+    if (!session.partnerId || !session.chefId) {
+      await TokenManager.clearSession();
+      return null;
+    }
     return session;
   }
 
@@ -41,7 +46,6 @@ export class AuthManager {
     const nextSession: AuthSession = {
       ...session,
       accessToken: response.accessToken,
-      expiresAt: Date.now() + 1000 * 60 * 90,
       isAuthenticated: true,
     };
 

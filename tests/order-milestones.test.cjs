@@ -1,0 +1,11 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript'),m={exports:{}};
+new Function('module','exports',ts.transpileModule(fs.readFileSync('src/presentation/partner/operations.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m,m.exports);const h=m.exports,stamp='2026-12-01T05:00:00Z';
+const base={status:'accepted_by_delivery',paymentStatus:'confirmed',preparedAt:null};
+test('prepared driver-accepted order remains in Ready and leaves Preparing',()=>{const o={...base,preparedAt:stamp};assert.equal(h.matchesOrder(o,'ready',null),true);assert.equal(h.matchesOrder(o,'preparing',null),false)});
+test('a ready order does not offer Mark ready again',()=>assert.equal(h.canMarkOrderReady({...base,preparedAt:stamp}),false));
+test('early accepted driver still permits the existing Chef Ready action',()=>assert.equal(h.canMarkOrderReady(base),true));
+test('legacy ambiguous driver state does not falsely report Ready',()=>{assert.equal(h.kitchenOrderReady(base),false);assert.match(h.kitchenOrderLabel(base),/awaiting kitchen ready/)});
+test('both preparation and driver acceptance facts remain visible',()=>assert.match(h.kitchenOrderLabel({...base,status:'prepared',deliveryAcceptedAt:stamp}),/Ready.*driver accepted/));
+test('invalid readiness timestamp never creates Ready',()=>assert.equal(h.kitchenOrderReady({...base,preparedAt:'broken'}),false));
+test('delivery/history never re-enters the Ready queue',()=>{for(const status of ['out_for_delivery','delivered','cancelled'])assert.equal(h.matchesOrder({...base,status,preparedAt:stamp},'ready',null),false)});
+test('existing Chef acceptance still requires confirmation and respects its schedule window',()=>{assert.equal(h.canAcceptOrder({...base,status:'confirmed',paymentStatus:'pending'},null),false);assert.equal(h.canAcceptOrder({...base,status:'confirmed',paymentStatus:'confirmed'},null),true);assert.equal(h.canAcceptOrder({...base,status:'confirmed',deliveryDate:'2026-12-01',deliveryTime:'13:30'},{prepareWindowHours:2},Date.parse('2026-12-01T09:00:00+05:30')),false)});

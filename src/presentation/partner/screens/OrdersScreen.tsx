@@ -1,420 +1,162 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { partnerApi } from '../../../core/api/partnerApi';
-import { PartnerOrder, PartnerRotiSettings } from '../../../core/api/partner.types';
+import type { PartnerOrder, PartnerRotiSettings } from '../../../core/api/partner.types';
 import { PartnerWebSocketManager } from '../../../core/websocket/PartnerWebSocketManager';
+import { KitchenButton, KitchenCard, KitchenPage, KitchenState, KitchenTabsStrip, ScreenHeading, StatusBadge, ui } from '../KitchenUI';
+import { kitchenOrderReady, kitchenOrderLabel, canAcceptOrder, canMarkOrderReady, dateLabel, isOrderQueueEvent, matchesOrder, money, ORDER_QUEUE_POLL_MS, scheduled, type OrderFilter } from '../operations';
+import type { KitchenTabs } from '../navigation/PartnerAppNavigator';
+import { kitchen as c } from '../theme';
+import { OrderDecisionButtons, useOrderActions } from '../OrderActions';
+import { CookingInstructions } from '../CookingInstructions';
+import { DeliveryPartnerInfo } from '../DeliveryPartnerInfo';
+import { ManagedDeliverySection } from '../ManagedDeliverySection';
 
-type OrderFilter = 'all' | 'new' | 'active' | 'scheduled';
-
-const FILTERS: { key: OrderFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'new', label: 'Needs action' },
-  { key: 'active', label: 'Active' },
-  { key: 'scheduled', label: 'Scheduled' },
+const filters: { key: OrderFilter; label: string }[] = [
+  { key: 'new', label: 'Needs action' }, { key: 'preparing', label: 'Preparing' },
+  { key: 'ready', label: 'Ready' }, { key: 'scheduled', label: 'Scheduled' }, { key: 'all', label: 'All / history' },
 ];
 
-const ACTIVE_STATUSES = new Set([
-  'accepted_by_chef',
-  'preparing',
-  'prepared',
-  'accepted_by_delivery',
-  'out_for_delivery',
-]);
+const statuses: Record<string, string> = {
+  pending: 'Pending', confirmed: 'Confirmed', accepted_by_chef: 'Preparing', preparing: 'Preparing',
+  accepted_by_delivery: 'Preparing · driver assigned', prepared: 'Ready for pickup', out_for_delivery: 'Out for delivery',
+  delivered: 'Delivered', completed: 'Completed', rejected: 'Rejected', cancelled: 'Cancelled',
+};
 
-function statusLabel(status: string) {
-  return status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function formatCreatedAt(value: string | Date) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString();
-}
-
-function canAcceptOrder(order: PartnerOrder, rotiSettings: PartnerRotiSettings | null) {
-  if (!order.deliveryTime) return true;
-  if (!order.deliveryDate) return false;
-
-  const [year, month, day] = order.deliveryDate.split('-').map(Number);
-  const [hours, minutes] = order.deliveryTime.split(':').map(Number);
-  if ([year, month, day, hours, minutes].some((part) => Number.isNaN(part))) return false;
-
-  const deliveryAt = new Date(year, month - 1, day, hours, minutes).getTime();
-  const prepareWindowHours = rotiSettings?.prepareWindowHours ?? 2;
-  return Date.now() >= deliveryAt - prepareWindowHours * 60 * 60 * 1000;
-}
-
-export function OrdersScreen() {
+export function OrdersScreen({ route, navigation }: BottomTabScreenProps<KitchenTabs, 'Orders'>) {
   const [orders, setOrders] = useState<PartnerOrder[]>([]);
-  const [rotiSettings, setRotiSettings] = useState<PartnerRotiSettings | null>(null);
-  const [filter, setFilter] = useState<OrderFilter>('all');
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [loadError, setLoadError] = useState('');
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [rejectingOrder, setRejectingOrder] = useState<PartnerOrder | null>(null);
-  const [rejectionReason, setRejectionReason] = useState('');
+  const [settings, setSettings] = useState<PartnerRotiSettings | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [deliveryRefresh, setDeliveryRefresh] = useState(0);
+  const [deliveryMessage, setDeliveryMessage] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const { busyId, confirm } = useOrderActions();
+  const reads = useRef(0);
+  const focused = useRef(false);
+  const target = route.params?.orderId;
+  const event = route.params?.refreshKey;
+  const filter = target ? 'all' : route.params?.filter ?? (event ? 'all' : 'new');
 
-  const loadOrders = async (refresh = false) => {
-    if (refresh) setIsRefreshing(true);
-    else setIsLoading(true);
-    setLoadError('');
-
-    try {
-      const [orderResult, settingsResult] = await Promise.allSettled([
-        partnerApi.getOrders(),
-        partnerApi.getRotiSettings(),
-      ]);
-
-      if (orderResult.status === 'rejected') throw orderResult.reason;
-      const sortedOrders = [...orderResult.value].sort(
-        (first, second) => new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
-      );
-      setOrders(sortedOrders);
-
-      if (settingsResult.status === 'fulfilled') setRotiSettings(settingsResult.value);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Unable to load partner orders.');
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+  const load = useCallback(async (refresh = false, quiet = false) => {
+    const request = ++reads.current;
+    if (!quiet) {
+      if (refresh) setRefreshing(true);
+      else setLoading(true);
     }
-  };
-
-  useEffect(() => {
-    void loadOrders();
-    const unsubscribe = PartnerWebSocketManager.getInstance().subscribe((event) => {
-      if (['new_order', 'order_update', 'PAYMENT_INITIATED'].includes(event.type ?? '')) {
-        void loadOrders(true);
-      }
-    });
-    const pollingTimer = setInterval(() => void loadOrders(true), 120_000);
-
-    return () => {
-      unsubscribe();
-      clearInterval(pollingTimer);
-    };
+    setError(false);
+    const [list, roti] = await Promise.allSettled([partnerApi.getOrders(), partnerApi.getRotiSettings()]);
+    if (request !== reads.current) return;
+    if (list.status === 'rejected') setError(true);
+    else {
+      setOrders([...list.value].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+      setDeliveryRefresh(value => value + 1);
+    }
+    if (roti.status === 'fulfilled') setSettings(roti.value);
+    setLoading(false);
+    setRefreshing(false);
   }, []);
 
-  const visibleOrders = useMemo(() => orders.filter((order) => {
-    if (filter === 'new') return order.status === 'confirmed' || order.status === 'pending';
-    if (filter === 'active') return ACTIVE_STATUSES.has(order.status);
-    if (filter === 'scheduled') return Boolean(order.deliveryTime || order.deliveryDate);
-    return true;
-  }), [filter, orders]);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    setDeliveryMessage(null);
+    void load(true);
+    const unsubscribe = PartnerWebSocketManager.getInstance().subscribe(message => {
+      if (isOrderQueueEvent(message.type)) void load(true);
+    });
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void load(false, true); }, ORDER_QUEUE_POLL_MS);
+    const resume = AppState.addEventListener('change', state => { if (state === 'active') void load(true); });
+    return () => { focused.current = false; reads.current++; unsubscribe(); clearInterval(timer); resume.remove(); };
+  }, [load]));
 
-  const runOrderAction = async (order: PartnerOrder, action: 'accept' | 'ready') => {
-    setBusyOrderId(order.id);
-    try {
-      if (action === 'accept') await partnerApi.acceptOrder(order.id);
-      else await partnerApi.updateOrderStatus(order.id, 'prepared');
-      await loadOrders(true);
-    } catch (error) {
-      Alert.alert(
-        action === 'accept' ? 'Could not accept order' : 'Could not update order',
-        error instanceof Error ? error.message : 'The backend rejected this action. Please try again.',
-      );
-    } finally {
-      setBusyOrderId(null);
+  useEffect(() => {
+    if (target || event) {
+      setExpanded(target ?? null);
+      void load(true);
     }
-  };
+  }, [target, event, load]);
 
-  const confirmAccept = (order: PartnerOrder) => {
-    Alert.alert('Accept this order?', `Order #${order.id.slice(0, 8)} will be accepted and moved into preparation.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Accept', onPress: () => void runOrderAction(order, 'accept') },
-    ]);
-  };
-
-  const submitRejection = async () => {
-    if (!rejectingOrder || !rejectionReason.trim()) {
-      Alert.alert('Reason required', 'Enter a reason before rejecting this order.');
-      return;
+  const refresh = useCallback(() => load(true), [load]);
+  const showDeliveryMessage = useCallback((orderId: string, message: string | null) => {
+    if (focused.current && AppState.currentState === 'active') {
+      setDeliveryMessage(message ? `Order #${orderId.slice(0, 8)} · ${message}` : null);
     }
+  }, []);
 
-    const order = rejectingOrder;
-    setBusyOrderId(order.id);
-    try {
-      await partnerApi.rejectOrder(order.id, rejectionReason.trim());
-      setRejectingOrder(null);
-      setRejectionReason('');
-      await loadOrders(true);
-    } catch (error) {
-      Alert.alert('Could not reject order', error instanceof Error ? error.message : 'Please try again.');
-    } finally {
-      setBusyOrderId(null);
-    }
-  };
+  const visible = orders.filter(order => matchesOrder(order, filter, settings));
+  const shown = target ? [...visible.filter(order => order.id === target), ...visible.filter(order => order.id !== target)] : visible;
 
-  const renderOrder = (order: PartnerOrder) => {
-    const items = Array.isArray(order.items) ? order.items : [];
-    const canTakeAction = order.status === 'confirmed' && order.paymentStatus === 'confirmed';
-    const isExpanded = expandedOrderId === order.id;
-    const isBusy = busyOrderId === order.id;
-    const scheduledAndLocked = canTakeAction && order.deliveryTime && !canAcceptOrder(order, rotiSettings);
-    const canMarkReady = order.status === 'accepted_by_chef' || order.status === 'accepted_by_delivery';
-
-    return (
-      <View key={order.id} style={styles.orderCard}>
-        <View style={styles.orderHeading}>
-          <View style={styles.orderHeadingText}>
-            <Text style={styles.orderId}>Order #{order.id.slice(0, 8)}</Text>
-            <Text style={styles.muted}>{formatCreatedAt(order.createdAt)}</Text>
-          </View>
-          <View style={[styles.statusBadge, order.status === 'confirmed' ? styles.pendingBadge : styles.activeBadge]}>
-            <Text style={styles.statusText}>{statusLabel(order.status)}</Text>
-          </View>
-        </View>
-
-        <Text style={styles.customerName}>{order.customerName || 'Customer'}</Text>
-        <Text style={styles.muted}>{items.length} {items.length === 1 ? 'item' : 'items'} · Payment {statusLabel(order.paymentStatus)}</Text>
-
-        {order.requiresChefConfirmation && (
-          <View style={styles.notice}>
-            <Text style={styles.noticeText}>Late pre-order · chef confirmation required</Text>
-          </View>
-        )}
-        {order.isReassigned && <Text style={styles.reassigned}>This order was reassigned to you.</Text>}
-        {(order.deliveryDate || order.deliveryTime) && (
-          <Text style={styles.schedule}>
-            Scheduled: {[order.deliveryDate, order.deliveryTime].filter(Boolean).join(' · ')}
-          </Text>
-        )}
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setExpandedOrderId(isExpanded ? null : order.id)}
-          style={styles.detailsButton}
-        >
-          <Text style={styles.detailsButtonText}>{isExpanded ? 'Hide items' : 'View items'}</Text>
-          <Text style={styles.total}>₹{order.partnerTotal ?? 0}</Text>
-        </Pressable>
-
-        {isExpanded && (
-          <View style={styles.itemsList}>
-            {items.map((item, index) => (
-              <View key={`${item.id}-${index}`} style={styles.itemRow}>
-                <View style={styles.itemDetails}>
-                  <Text style={styles.itemName}>{item.name} × {item.quantity}</Text>
-                  {item.specialInstructions ? <Text style={styles.instructions}>{item.specialInstructions}</Text> : null}
-                </View>
-                <Text style={styles.itemPrice}>₹{(item.hotelPrice ?? item.price ?? 0) * item.quantity}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {canTakeAction && (
-          <View style={styles.actionRow}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={isBusy || Boolean(scheduledAndLocked)}
-              onPress={() => confirmAccept(order)}
-              style={[styles.primaryButton, (isBusy || scheduledAndLocked) && styles.disabledButton]}
-            >
-              <Text style={styles.primaryButtonText}>
-                {isBusy ? 'Working…' : scheduledAndLocked ? 'Scheduled · locked' : 'Accept order'}
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={isBusy}
-              onPress={() => {
-                setRejectingOrder(order);
-                setRejectionReason('');
-              }}
-              style={[styles.rejectButton, isBusy && styles.disabledButton]}
-            >
-              <Text style={styles.rejectButtonText}>Reject</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {scheduledAndLocked && (
-          <Text style={styles.lockHint}>
-            Acceptance opens {rotiSettings?.prepareWindowHours ?? 2} hours before the scheduled delivery time.
-          </Text>
-        )}
-        {order.status === 'confirmed' && order.paymentStatus !== 'confirmed' && (
-          <Text style={styles.lockHint}>Waiting for payment confirmation before partner actions are available.</Text>
-        )}
-        {order.status === 'accepted_by_chef' && !order.assignedTo && (
-          <Text style={styles.lockHint}>Accepted · waiting for a delivery partner.</Text>
-        )}
-        {canMarkReady && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={isBusy}
-            onPress={() => Alert.alert('Mark order ready?', 'This updates the order through the partner API.', [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Mark ready', onPress: () => void runOrderAction(order, 'ready') },
-            ])}
-            style={[styles.readyButton, isBusy && styles.disabledButton]}
-          >
-            <Text style={styles.primaryButtonText}>{isBusy ? 'Updating…' : 'Mark ready'}</Text>
-          </Pressable>
-        )}
-      </View>
-    );
-  };
-
-  return (
-    <>
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => void loadOrders(true)} tintColor="#1f9d68" />}
-      >
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.eyebrow}>PARTNER WORKSPACE</Text>
-            <Text style={styles.title}>Orders</Text>
-          </View>
-          <Pressable accessibilityRole="button" onPress={() => void loadOrders(true)} style={styles.refreshButton}>
-            <Text style={styles.refreshText}>Refresh</Text>
-          </Pressable>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {FILTERS.map((option) => (
-            <Pressable
-              key={option.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: filter === option.key }}
-              onPress={() => setFilter(option.key)}
-              style={[styles.filterChip, filter === option.key && styles.filterChipSelected]}
-            >
-              <Text style={[styles.filterText, filter === option.key && styles.filterTextSelected]}>{option.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        {isLoading ? (
-          <View style={styles.stateContainer}>
-            <ActivityIndicator size="large" color="#1f9d68" />
-            <Text style={styles.stateText}>Loading your orders…</Text>
-          </View>
-        ) : loadError ? (
-          <View style={styles.stateCard}>
-            <Text style={styles.stateTitle}>Orders couldn’t load</Text>
-            <Text style={styles.stateText}>{loadError}</Text>
-            <Pressable onPress={() => void loadOrders()} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Try again</Text>
-            </Pressable>
-          </View>
-        ) : visibleOrders.length ? (
-          <View style={styles.orderList}>{visibleOrders.map(renderOrder)}</View>
-        ) : (
-          <View style={styles.stateCard}>
-            <Text style={styles.stateTitle}>No orders here yet</Text>
-            <Text style={styles.stateText}>Pull down to refresh or choose another filter.</Text>
-          </View>
-        )}
-      </ScrollView>
-
-      <Modal
-        visible={Boolean(rejectingOrder)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRejectingOrder(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Reject order</Text>
-            <Text style={styles.stateText}>Provide a reason for order #{rejectingOrder?.id.slice(0, 8)}.</Text>
-            <TextInput
-              value={rejectionReason}
-              onChangeText={setRejectionReason}
-              placeholder="Reason for rejection"
-              multiline
-              maxLength={500}
-              textAlignVertical="top"
-              style={styles.reasonInput}
-            />
-            <View style={styles.actionRow}>
-              <Pressable onPress={() => setRejectingOrder(null)} style={styles.cancelButton}>
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={busyOrderId === rejectingOrder?.id || !rejectionReason.trim()}
-                onPress={() => void submitRejection()}
-                style={[styles.rejectButton, (!rejectionReason.trim() || busyOrderId === rejectingOrder?.id) && styles.disabledButton]}
-              >
-                <Text style={styles.rejectButtonText}>{busyOrderId === rejectingOrder?.id ? 'Rejecting…' : 'Confirm reject'}</Text>
-              </Pressable>
+  return <KitchenPage refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[c.action]} />}>
+      <ScreenHeading title="Orders" />
+      {deliveryMessage && <Text style={styles.message} accessibilityLiveRegion="polite">{deliveryMessage}</Text>}
+      <KitchenTabsStrip options={filters} active={filter} onChange={value => {
+        setExpanded(null);
+        navigation.setParams({ filter: value, orderId: undefined, refreshKey: undefined });
+      }} />
+      {loading ? <KitchenState kind="loading" title="Loading orders" /> : error ?
+        <KitchenState kind="error" title="Orders couldn’t load" retry={() => void load(true)} /> : <>
+        {target && !shown.some(order => order.id === target) ? <KitchenState kind="empty" title="Order unavailable"
+          detail="This order may have been moved to another kitchen." /> : null}
+        {shown.length ? shown.map(order => {
+          const items = Array.isArray(order.items) ? order.items : [];
+          const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
+          const date = new Date(order.createdAt);
+          const isExpanded = order.id === expanded;
+          const managed = order.hybridDeliveryVersion === 1;
+          const closed = ['delivered', 'completed', 'cancelled', 'rejected'].includes(order.status);
+          const canRespond = order.status === 'confirmed' && order.paymentStatus === 'confirmed';
+          const canAccept = canAcceptOrder(order, settings);
+          const isBusy = busyId === order.id;
+          const schedule = [order.deliveryDate && dateLabel(order.deliveryDate), order.deliveryTime].filter(Boolean);
+          return <KitchenCard key={order.id}>
+            <View style={[ui.row, { justifyContent: 'space-between' }]}>
+              <Text accessibilityRole="header" style={ui.heading}>Order #{order.id.slice(0, 8)}</Text>
+              <StatusBadge label={kitchenOrderLabel(order) ?? statuses[order.status] ?? 'Status unavailable'} positive={kitchenOrderReady(order) || order.status === 'delivered'} />
             </View>
-          </View>
-        </View>
-      </Modal>
-    </>
-  );
+            {!Number.isNaN(date.getTime()) ? <Text style={ui.body}>{date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text> : null}
+            {schedule.length ? <Text style={styles.note}>Scheduled Delivery · {schedule.join(' · ')}</Text> : null}
+            {items.length ? <Text numberOfLines={2} style={styles.summary}>{items.map(item => item.name + ' × ' + item.quantity).join(' · ')}</Text> : null}
+            <Text style={ui.body}>{quantity} {quantity === 1 ? 'item' : 'items'} · Payment {order.paymentStatus.replaceAll('_', ' ')}</Text>
+            {order.requiresChefConfirmation ? <Text style={styles.note}>Late preorder · kitchen confirmation required</Text> : null}
+            {order.isReassigned ? <Text style={styles.note}>Reassigned to your kitchen</Text> : null}
+            <View style={[ui.row, { justifyContent: 'space-between' }]}>
+              <KitchenButton label={isExpanded ? 'Hide details' : 'View details'} secondary onPress={() => setExpanded(isExpanded ? null : order.id)} />
+              {!managed && <Text style={ui.heading}>{money(order.partnerTotal)}</Text>}
+            </View>
+            {isExpanded && items.map((item, index) => {
+              const unitPrice = item.hotelPrice ?? item.price;
+              return <View key={item.id + '-' + index} style={styles.detail}>
+                <View style={[ui.row, { justifyContent: 'space-between' }]}>
+                  <Text style={[styles.summary, { flexShrink: 1 }]}>{item.name}{item.variantName ? ' · ' + item.variantName : ''} × {item.quantity}</Text>
+                  {!managed && typeof unitPrice === 'number' && <Text style={ui.body}>{money(unitPrice * item.quantity)}</Text>}
+                </View>
+              </View>;
+            })}
+            <CookingInstructions items={items} />
+            <DeliveryPartnerInfo order={order} />
+            {order.pickedUpAt && Number.isFinite(new Date(order.pickedUpAt).getTime()) ? (
+              <Text style={ui.body}>Picked up {new Date(order.pickedUpAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text>
+            ) : null}
+            {managed ? (!closed || isExpanded) && <ManagedDeliverySection orderId={order.id} canAccept={canAccept}
+              refreshOrder={refresh} refreshVersion={deliveryRefresh} showActionMessage={showDeliveryMessage} /> : <OrderDecisionButtons order={order} settings={settings} refresh={refresh} />}
+            {canRespond && scheduled(order) && !canAccept ? <Text style={ui.body}>Acceptance opens {settings?.prepareWindowHours ?? 2} hours before delivery.</Text> : null}
+            {order.status === 'confirmed' && order.paymentStatus !== 'confirmed' ? <Text style={ui.body}>Waiting for payment confirmation.</Text> : null}
+            {!managed && order.status === 'accepted_by_chef' && !order.assignedTo ? <Text style={ui.body}>Waiting for a delivery partner.</Text> : null}
+            {!managed && canMarkOrderReady(order) ? <KitchenButton label="Mark ready" busy={isBusy} disabled={busyId !== null}
+              onPress={() => confirm(order, 'ready', settings, refresh)} /> : null}
+          </KitchenCard>;
+        }) : !target ? <KitchenState kind="empty" title={filter === 'new' ? 'You’re all caught up' : 'No orders in this view'}
+          detail={filter === 'new' ? 'No orders need attention right now.' : undefined} /> : null}
+      </>}
+    </KitchenPage>;
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f6f8f5' },
-  content: { padding: 20, paddingBottom: 36, gap: 16 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  eyebrow: { color: '#1f9d68', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  title: { color: '#111827', fontSize: 30, fontWeight: '800', marginTop: 3 },
-  refreshButton: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: '#e5f4ec' },
-  refreshText: { color: '#16794d', fontWeight: '700' },
-  filterRow: { gap: 8, paddingVertical: 2 },
-  filterChip: { paddingHorizontal: 15, paddingVertical: 10, borderRadius: 999, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb' },
-  filterChipSelected: { backgroundColor: '#1f9d68', borderColor: '#1f9d68' },
-  filterText: { color: '#515b66', fontSize: 13, fontWeight: '700' },
-  filterTextSelected: { color: '#fff' },
-  orderList: { gap: 12 },
-  orderCard: { padding: 16, backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: '#edf0ed', gap: 9, elevation: 1 },
-  orderHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  orderHeadingText: { flex: 1, gap: 3 },
-  orderId: { color: '#111827', fontSize: 16, fontWeight: '800' },
-  muted: { color: '#667085', fontSize: 12 },
-  statusBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
-  pendingBadge: { backgroundColor: '#fff2d8' },
-  activeBadge: { backgroundColor: '#e8f5ee' },
-  statusText: { color: '#333', fontSize: 11, fontWeight: '800' },
-  customerName: { color: '#1d2939', fontSize: 15, fontWeight: '700' },
-  notice: { alignSelf: 'flex-start', backgroundColor: '#fff4e5', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8 },
-  noticeText: { color: '#9a4d00', fontSize: 12, fontWeight: '700' },
-  reassigned: { color: '#175cd3', fontSize: 12, fontWeight: '700' },
-  schedule: { color: '#a14e00', fontSize: 13, fontWeight: '700' },
-  detailsButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTopWidth: 1, borderColor: '#eef0f2' },
-  detailsButtonText: { color: '#16794d', fontWeight: '700', fontSize: 13 },
-  total: { color: '#111827', fontWeight: '800', fontSize: 16 },
-  itemsList: { gap: 10, paddingVertical: 5 },
-  itemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  itemDetails: { flex: 1, gap: 3 },
-  itemName: { color: '#344054', fontSize: 13, fontWeight: '600' },
-  instructions: { color: '#9a4d00', fontSize: 12, fontStyle: 'italic' },
-  itemPrice: { color: '#344054', fontSize: 13, fontWeight: '700' },
-  actionRow: { flexDirection: 'row', gap: 9, marginTop: 3 },
-  primaryButton: { backgroundColor: '#1f9d68', borderRadius: 11, paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center', flex: 1 },
-  primaryButtonText: { color: '#fff', fontSize: 13, fontWeight: '800' },
-  rejectButton: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#d92d20', borderRadius: 11, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
-  rejectButtonText: { color: '#b42318', fontSize: 13, fontWeight: '800' },
-  readyButton: { backgroundColor: '#1f9d68', borderRadius: 11, paddingVertical: 13, alignItems: 'center' },
-  disabledButton: { opacity: 0.45 },
-  lockHint: { color: '#667085', fontSize: 12, lineHeight: 17 },
-  stateContainer: { paddingVertical: 56, alignItems: 'center', gap: 12 },
-  stateCard: { backgroundColor: '#fff', borderRadius: 16, padding: 20, alignItems: 'center', gap: 12 },
-  stateTitle: { color: '#1d2939', fontSize: 17, fontWeight: '800', textAlign: 'center' },
-  stateText: { color: '#667085', fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  modalBackdrop: { flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(16, 24, 40, 0.5)' },
-  modalCard: { backgroundColor: '#fff', borderRadius: 18, padding: 20, gap: 14 },
-  modalTitle: { color: '#111827', fontSize: 20, fontWeight: '800' },
-  reasonInput: { minHeight: 100, borderWidth: 1, borderColor: '#d0d5dd', borderRadius: 12, padding: 12, color: '#111827' },
-  cancelButton: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 11, backgroundColor: '#f2f4f7' },
-  cancelButtonText: { color: '#344054', fontWeight: '700' },
+  summary: { color: c.ink, fontSize: 14, fontWeight: '700' },
+  note: { color: c.action, fontSize: 13, fontWeight: '700' },
+  message: { color: c.danger, fontSize: 13, lineHeight: 19 },
+  detail: { padding: 8, borderRadius: 8, backgroundColor: c.background, gap: 4 },
 });

@@ -1,39 +1,44 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { kitchen as c } from '../theme';
+import React, { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { partnerApi } from '../../../core/api/partnerApi';
+import { KitchenButton, KitchenPage, KitchenState, StatusBadge, ui } from '../KitchenUI';
 import { PartnerSubscription, PartnerSubscriptionDeliveryLog } from '../../../core/api/subscription.types';
 
 function dateLabel(value?: string | Date | null) {
   if (!value) return 'Not set';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Not set' : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? 'Not set' : date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
 }
 
 export function SubscriptionsScreen() {
   const [subscriptions, setSubscriptions] = useState<PartnerSubscription[]>([]);
   const [logsBySubscription, setLogsBySubscription] = useState<Record<string, PartnerSubscriptionDeliveryLog[]>>({});
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loadingLogsId, setLoadingLogsId] = useState<string | null>(null);
+  const [logErrors, setLogErrors] = useState<Record<string, boolean>>({});
+  const logsInFlight = useRef(new Set<string>());
 
-  const loadSubscriptions = async (refresh = false) => {
+  const loadSubscriptions = useCallback(async (refresh = false) => {
+    setLoadError('');
     if (refresh) setRefreshing(true);
     else setLoading(true);
     try {
       setSubscriptions(await partnerApi.getSubscriptions());
     } catch (error) {
-      Alert.alert('Subscriptions error', error instanceof Error ? error.message : 'Unable to load subscriptions');
+      setLoadError(error instanceof Error ? error.message : 'Unable to load subscriptions');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    void loadSubscriptions();
   }, []);
+
+  useFocusEffect(useCallback(() => { void loadSubscriptions(); }, [loadSubscriptions]));
 
   const toggleHistory = async (subscription: PartnerSubscription) => {
     if (expandedId === subscription.id) {
@@ -42,39 +47,37 @@ export function SubscriptionsScreen() {
     }
 
     setExpandedId(subscription.id);
-    if (logsBySubscription[subscription.id]) return;
-
-    setLoadingLogsId(subscription.id);
-    try {
-      const logs = await partnerApi.getSubscriptionLogs(subscription.id);
-      setLogsBySubscription((current) => ({ ...current, [subscription.id]: logs }));
-    } catch (error) {
-      Alert.alert('Delivery history error', error instanceof Error ? error.message : 'Unable to load delivery history');
-    } finally {
-      setLoadingLogsId(null);
-    }
+    if (!logsBySubscription[subscription.id]) await fetchHistory(subscription.id);
   };
 
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadSubscriptions(true)} tintColor="#1f9d68" />}
-    >
-      <Text style={styles.eyebrow}>PARTNER WORKSPACE</Text>
-      <Text style={styles.title}>Subscriptions</Text>
-      <Text style={styles.body}>Active and paused plans assigned to your kitchen.</Text>
+  async function fetchHistory(id: string) {
+    if (logsInFlight.current.has(id)) return;
+    logsInFlight.current.add(id);
+    setLogErrors(current => ({ ...current, [id]: false }));
+    setLoadingLogsId(id);
+    try {
+      const logs = await partnerApi.getSubscriptionLogs(id);
+      setLogsBySubscription(current => ({ ...current, [id]: logs }));
+    } catch {
+      setLogErrors(current => ({ ...current, [id]: true }));
+    } finally {
+      logsInFlight.current.delete(id);
+      setLoadingLogsId(current => current === id ? null : current);
+    }
+  }
 
-      {loading ? <ActivityIndicator color="#1f9d68" /> : subscriptions.length ? subscriptions.map((subscription) => (
+  return (
+    <KitchenPage refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadSubscriptions(true)} colors={[c.action]} />}>
+      <Text accessibilityRole="header" style={ui.heading}>Assigned plans</Text>
+      {loading ? <KitchenState kind="loading" title="Loading plans" /> : loadError ?
+        <KitchenState kind="error" title="Subscription plans couldn’t load" retry={() => void loadSubscriptions(true)} /> : subscriptions.length ? subscriptions.map((subscription) => (
         <View key={subscription.id} style={styles.card}>
           <View style={styles.headingRow}>
             <View style={styles.headingText}>
               <Text style={styles.planName}>{subscription.planName || 'Meal subscription'}</Text>
               <Text style={styles.body}>{subscription.planFrequency || 'Plan'}</Text>
             </View>
-            <View style={[styles.statusBadge, subscription.status === 'active' ? styles.active : styles.paused]}>
-              <Text style={styles.statusText}>{subscription.status.toUpperCase()}</Text>
-            </View>
+            <StatusBadge label={subscription.status === 'active' ? 'Active' : subscription.status === 'paused' ? 'Paused' : 'Status unavailable'} positive={subscription.status === 'active'} />
           </View>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Next delivery</Text>
@@ -91,12 +94,13 @@ export function SubscriptionsScreen() {
               ))}
             </View>
           ) : null}
-          <Pressable accessibilityRole="button" onPress={() => void toggleHistory(subscription)} style={styles.historyButton}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedId === subscription.id }} onPress={() => void toggleHistory(subscription)} style={styles.historyButton}>
             <Text style={styles.historyText}>{expandedId === subscription.id ? 'Hide delivery history' : 'View delivery history'}</Text>
           </Pressable>
           {expandedId === subscription.id && (
             <View style={styles.historyList}>
-              {loadingLogsId === subscription.id ? <ActivityIndicator color="#1f9d68" /> : (logsBySubscription[subscription.id] ?? []).length ?
+              {loadingLogsId === subscription.id || logsInFlight.current.has(subscription.id) ? <ActivityIndicator color={c.action} /> : logErrors[subscription.id] ?
+                <><Text style={styles.body}>Delivery history couldn’t load.</Text><KitchenButton label="Retry history" secondary onPress={() => void fetchHistory(subscription.id)} /></> : (logsBySubscription[subscription.id] ?? []).length ?
                 logsBySubscription[subscription.id].map((log) => (
                   <View key={log.id} style={styles.logRow}>
                     <View style={styles.headingText}>
@@ -109,41 +113,25 @@ export function SubscriptionsScreen() {
             </View>
           )}
         </View>
-      )) : (
-        <View style={styles.emptyCard}>
-          <Text style={styles.planName}>No active or paused subscriptions</Text>
-          <Text style={styles.body}>New subscriptions assigned to your kitchen will appear here.</Text>
-        </View>
-      )}
-      <Text style={styles.footer}>Subscription pause and resume controls are not available in the Partner API. Statuses are displayed as returned by RotiHai.</Text>
-    </ScrollView>
+      )) : <KitchenState kind="empty" title="No assigned plans" detail="New plans assigned to your kitchen will appear here." />}
+    </KitchenPage>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f7f7f7' },
-  content: { padding: 20, paddingBottom: 36, gap: 14 },
-  eyebrow: { fontSize: 11, letterSpacing: 0.8, color: '#1f9d68', fontWeight: '800' },
-  title: { fontSize: 30, fontWeight: '700', color: '#111', marginTop: -8 },
-  body: { color: '#667085', fontSize: 13, lineHeight: 18 },
+  body: { color: c.muted, fontSize: 13, lineHeight: 18 },
   card: { backgroundColor: '#fff', borderRadius: 16, padding: 16, gap: 12, elevation: 1 },
   headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   headingText: { flex: 1, gap: 4 },
-  planName: { color: '#111827', fontSize: 16, fontWeight: '800' },
-  statusBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
-  active: { backgroundColor: '#e8f5ee' },
-  paused: { backgroundColor: '#fff2d8' },
-  statusText: { color: '#344054', fontSize: 10, fontWeight: '800' },
+  planName: { color: c.ink, fontSize: 16, fontWeight: '800' },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  infoLabel: { color: '#667085', fontSize: 12 },
+  infoLabel: { color: c.muted, fontSize: 12 },
   infoValue: { color: '#344054', fontSize: 12, fontWeight: '700' },
   items: { gap: 5, backgroundColor: '#f8faf9', padding: 10, borderRadius: 10 },
   itemText: { color: '#475467', fontSize: 12 },
-  historyButton: { borderTopWidth: 1, borderColor: '#eef0f2', paddingTop: 10 },
-  historyText: { color: '#16794d', fontSize: 13, fontWeight: '800' },
+  historyButton: { borderTopWidth: 1, borderColor: c.border, minHeight: 44, justifyContent: 'center' },
+  historyText: { color: c.action, fontSize: 13, fontWeight: '800' },
   historyList: { gap: 10 },
   logRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: '#f2f4f7' },
   logStatus: { color: '#344054', fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
-  emptyCard: { backgroundColor: '#fff', borderRadius: 16, padding: 18, gap: 8 },
-  footer: { color: '#667085', fontSize: 11, lineHeight: 16 },
 });

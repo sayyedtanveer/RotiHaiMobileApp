@@ -1,6 +1,6 @@
 import { apiClient } from './ApiClient';
-import { PartnerChefStatus, PartnerDashboardMetrics, PartnerIncomeReport, PartnerOrder, PartnerPreorderSettings, PartnerProduct, PartnerProfile, PartnerRotiSettings } from './partner.types';
-import { PartnerSubscription, PartnerSubscriptionDeliveryLog } from './subscription.types';
+import type { PartnerChefStatus, PartnerDashboardMetrics, PartnerDeliveryCommand, PartnerDeliveryRevision, PartnerDeliveryState, PartnerIncomeReport, PartnerOrder, PartnerPreorderSettings, PartnerProduct, PartnerProfile, PartnerRotiSettings, PartnerSubscriptionAvailability, PartnerSubscriptionDeliveriesResponse } from './partner.types';
+import type { PartnerSubscription, PartnerSubscriptionDeliveryLog } from './subscription.types';
 
 export const partnerApi = {
   async getDashboardMetrics() {
@@ -11,20 +11,35 @@ export const partnerApi = {
     return apiClient.get<PartnerOrder[]>('/api/partner/orders');
   },
 
-  async acceptOrder(orderId: string) {
-    return apiClient.post<PartnerOrder>(`/api/partner/orders/${orderId}/accept`);
+  async acceptOrder(orderId: string, delivery?: PartnerDeliveryRevision & { deliveryRoute: 'hotel' | 'platform' | 'review' }, signal?: AbortSignal) {
+    const path = `/api/partner/orders/${orderId}/accept`;
+    return delivery ? apiClient.post<PartnerOrder>(path, delivery, { signal }) : apiClient.post<PartnerOrder>(path);
   },
 
-  async rejectOrder(orderId: string, reason: string) {
-    return apiClient.post<PartnerOrder>(`/api/partner/orders/${orderId}/reject`, { reason });
+  async rejectOrder(orderId: string, reason: string, delivery?: PartnerDeliveryRevision, signal?: AbortSignal) {
+    const path = `/api/partner/orders/${orderId}/reject`;
+    return delivery ? apiClient.post<PartnerOrder>(path, { reason, ...delivery }, { signal }) : apiClient.post<PartnerOrder>(path, { reason });
   },
 
-  async updateOrderStatus(orderId: string, status: 'preparing' | 'prepared') {
-    return apiClient.patch<PartnerOrder>(`/api/partner/orders/${orderId}/status`, { status });
+  async updateOrderStatus(orderId: string, status: 'preparing' | 'prepared', delivery?: PartnerDeliveryRevision, signal?: AbortSignal) {
+    const path = `/api/partner/orders/${orderId}/status`;
+    return delivery ? apiClient.patch<PartnerOrder>(path, { status, ...delivery }, { signal }) : apiClient.patch<PartnerOrder>(path, { status });
+  },
+
+  async getManagedDelivery(orderId: string, signal?: AbortSignal) {
+    return apiClient.get<PartnerDeliveryState>(`/api/partner/orders/${orderId}/hybrid-delivery`, signal ? { signal } : undefined);
+  },
+
+  async updateManagedDelivery(orderId: string, command: PartnerDeliveryCommand, delivery: PartnerDeliveryRevision, signal?: AbortSignal) {
+    return apiClient.post<PartnerDeliveryState>(`/api/partner/orders/${orderId}/hybrid-delivery`, { ...delivery, command }, signal ? { signal } : undefined);
   },
 
   async getRotiSettings() {
     return apiClient.get<PartnerRotiSettings>('/api/roti-settings');
+  },
+
+  async getCategories() {
+    return apiClient.get<{ id: string; name: string }[]>('/api/categories');
   },
 
   async getProducts() {
@@ -39,8 +54,29 @@ export const partnerApi = {
     return apiClient.patch<PartnerProduct>(`/api/partner/products/${productId}/fulfillment-mode`, { fulfillmentMode });
   },
 
+  async getDeliveryAgreement() {
+    return apiClient.get<import('./partner.types').PartnerDeliveryAgreement>('/api/partner/delivery-agreement');
+  },
+
+  async updateDeliveryAgreement(command: import('./partner.types').PartnerDeliveryAgreementCommand) {
+    return apiClient.post<import('./partner.types').PartnerDeliveryAgreement>('/api/partner/delivery-agreement', command);
+  },
+
+  async getReadiness() {
+    return apiClient.get<{ application: { state: string; approvalState: string;
+      steps: { requirement: string; status: string }[] } | null }>("/api/partner/onboarding/readiness");
+  },
+
   async getProfile() {
     return apiClient.get<PartnerProfile>('/api/partner/profile');
+  },
+
+  async updateProfile(data: { email?: string; profilePictureUrl?: string | null }) {
+    return apiClient.put<PartnerProfile>('/api/partner/profile', data);
+  },
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    return apiClient.put<{ message: string }>('/api/partner/change-password', { currentPassword, newPassword });
   },
 
   async getChefStatus() {
@@ -69,5 +105,27 @@ export const partnerApi = {
 
   async getIncomeReport() {
     return apiClient.get<PartnerIncomeReport>('/api/partner/income-report');
+  },
+
+  async getSubscriptionDeliveries() {
+    return apiClient.get<PartnerSubscriptionDeliveriesResponse>('/api/partner/subscription-deliveries');
+  },
+
+  async updateSubscriptionDeliveryStatus(subscriptionId: string, status: 'preparing' | 'prepared', occurrence?: {
+    occurrenceId?: string | null; serviceDate?: string; deliverySlotId?: string | null; assignmentRevision?: string;
+  }) {
+    return apiClient.patch(`/api/partner/subscription-deliveries/${subscriptionId}/status`, { status, ...occurrence });
+  },
+
+  async getSubscriptionAvailability() {
+    return apiClient.get<PartnerSubscriptionAvailability>('/api/partner/chef/availability');
+  },
+
+  async updateSubscriptionAvailability(data: {
+    subscriptionAvailabilityStatus: 'available' | 'unavailable_today' | 'on_leave';
+    leaveStartDate?: string;
+    leaveEndDate?: string;
+  }) {
+    return apiClient.patch<PartnerSubscriptionAvailability>('/api/partner/chef/availability', data);
   },
 };

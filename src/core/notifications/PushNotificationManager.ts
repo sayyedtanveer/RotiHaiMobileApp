@@ -1,58 +1,117 @@
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 
-import { apiClient } from '../api/ApiClient';
+import axios from 'axios';
+import appConfig from '../../../app.json';
+import { ENV, sharedUsbTestMode } from '../config/env';
+import { TokenManager } from '../auth/TokenManager';
+import { secureStore } from '../storage/secureStore';
+import { createOrderAlarmChannel } from './orderAlarm';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
-
-export class PushNotificationManager {
-  static async requestPermission() {
-    if (!Device.isDevice) {
-      return false;
-    }
-
-    const { status } = await Notifications.requestPermissionsAsync();
-    return status === 'granted';
+const projectId = appConfig.expo.extra.eas.projectId;
+const endpoint = '/api/partner/mobile/push/devices';
+const key = 'chef_push_registration';
+type Binding = { registrationId: string; revocationSecret: string; token: string; chefId: string };
+const queueKey = 'chef_pending_revocations';
+let generation = 0;
+let storageWork = Promise.resolve();
+function serialize(work: () => Promise<void>) {
+  const result = storageWork.then(work);
+  storageWork = result.catch(() => {});
+  return result;
+}
+async function readQueue(): Promise<Binding[]> {
+  return JSON.parse(await secureStore.getItem(queueKey) || '[]');
+}
+async function enqueue(binding: Binding) {
+  const queue = await readQueue();
+  if (!queue.some(item => item.registrationId === binding.registrationId)) {
+    await secureStore.setItem(queueKey, JSON.stringify([...queue, binding]));
   }
-
-  static async getToken() {
-    if (!Device.isDevice) {
-      return null;
-    }
-
-    const token = await Notifications.getExpoPushTokenAsync();
-    return token.data;
+}
+export async function retryRevocations() {
+  for (const binding of await readQueue()) {
+    await axios.post(ENV.API_BASE_URL + endpoint + '/revoke', {
+      registrationId: binding.registrationId, revocationSecret: binding.revocationSecret,
+    }, {timeout: 8000});
+    await serialize(async () => {
+      await secureStore.setItem(queueKey, JSON.stringify((await readQueue()).filter(item => item.registrationId !== binding.registrationId)));
+    });
   }
+}
+let pending: Promise<void> | undefined;
 
-  static async registerToken() {
-    const token = await this.getToken();
-    if (!token) return null;
+export const pushConfigured = !sharedUsbTestMode && Boolean(projectId);
+export const kitchenOrderVibration = [0, 200, 120, 250];
 
-    try {
-      await apiClient.post('/api/partner/push-token', {
-        token,
-        platform: Platform.OS,
-      });
-    } catch (error) {
-      console.warn('Push token registration failed:', error);
-    }
+export function enablePartnerAlerts() {
+  if (!pending) pending = register().finally(() => { pending = undefined; });
+  return pending;
+}
 
-    return token;
+async function register() {
+  const started = generation;
+  const session = await TokenManager.getSession();
+  if (!session?.chefId) throw new Error('Sign in to your kitchen first.');
+  const Notifications: typeof import('expo-notifications') = require('expo-notifications');
+  if (!Device.isDevice || !projectId) throw new Error('Chef alerts require a configured physical device.');
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('kitchen', {
+      name: 'Kitchen orders',
+      importance: Notifications.AndroidImportance.HIGH,
+      // Omitting sound retains the Android channel's system tone.
+      enableVibrate: true,
+      vibrationPattern: kitchenOrderVibration,
+    });
   }
-
-  static async unregisterToken() {
-    try {
-      await apiClient.post('/api/push/unsubscribe');
-    } catch (error) {
-      console.warn('Unregister push token failed:', error);
+  await createOrderAlarmChannel(Notifications);
+  let permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== 'granted' && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
+  if (permission.status !== 'granted') throw new Error('Allow notifications in your phone settings to enable order alerts.');
+  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+  // Retire any previous login's binding before the server can reuse it.
+  await retryRevocations();
+  if (started !== generation) return;
+  const {data} = await axios.post<Binding>(ENV.API_BASE_URL + endpoint, {token, projectId, platform: Platform.OS}, {
+    timeout: 15000, headers: {Authorization: 'Bearer ' + session.accessToken},
+  });
+  if (!data.registrationId || !data.revocationSecret) throw new Error('Incomplete push registration.');
+  const binding = {...data, token, chefId: session.chefId};
+  await serialize(async () => {
+    if (started !== generation) return enqueue(binding);
+    const previous = await secureStore.getItem(key);
+    if (previous?.startsWith('{')) {
+      const old: Binding = JSON.parse(previous);
+      if (old.registrationId !== binding.registrationId) await enqueue(old);
     }
-  }
+    await secureStore.setItem(key, JSON.stringify(binding));
+  });
+  void retryRevocations().catch(() => {});
+}
+
+export async function removePartnerAlerts() {
+  generation++;
+  await serialize(async () => {
+    const raw = await secureStore.getItem(key);
+    if (raw?.startsWith('{')) await enqueue(JSON.parse(raw));
+    await secureStore.removeItem(key);
+  });
+  void retryRevocations().catch(() => {});
+}
+
+export async function hasPartnerAlertRegistration() {
+  const raw = await secureStore.getItem(key);
+  const session = await TokenManager.getSession();
+  if (!session?.chefId || !raw?.startsWith('{')) return false;
+  const binding: Binding = JSON.parse(raw);
+  return Boolean(binding.registrationId && binding.chefId === session.chefId);
+}
+
+export async function refreshPartnerAlerts() {
+  // An existing Android grant must also register a new login/device binding.
+  // Background refresh never requests permission; only explicit enable may ask.
+  const Notifications: typeof import('expo-notifications') = require('expo-notifications');
+  const permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== 'granted') return;
+  await enablePartnerAlerts();
 }

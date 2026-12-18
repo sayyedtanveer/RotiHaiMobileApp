@@ -4,6 +4,12 @@ import { AuthSession } from './auth.types';
 const SESSION_KEY = 'rotihai_session';
 
 export class TokenManager {
+  private static listeners = new Set<() => void>();
+  static onLogout(listener: () => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
   static async saveSession(session: AuthSession) {
     await secureStore.setItem(SESSION_KEY, JSON.stringify(session));
   }
@@ -21,6 +27,7 @@ export class TokenManager {
 
   static async clearSession() {
     await secureStore.removeItem(SESSION_KEY);
+    this.listeners.forEach(listener => listener());
   }
 
   static getAuthorizationHeader(token: string) {

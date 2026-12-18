@@ -34,6 +34,13 @@ export class ApiClient {
           : error.message;
 
         if (status === 401) {
+          const sent = error.config?.headers?.Authorization;
+          if (error.config?.method === 'get' && sent && error.config.url?.startsWith('/api/partner/')) {
+            const session = await TokenManager.getSession();
+            if (session && sent === TokenManager.getAuthorizationHeader(session.accessToken)) {
+              await TokenManager.clearSession();
+            }
+          }
           throw new ApiError(message, status, 'UNAUTHORIZED');
         }
 

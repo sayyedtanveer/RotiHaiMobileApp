@@ -1,121 +1,79 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-
-import { PartnerIncomeReport } from '../../../core/api/partner.types';
+import React, { useCallback, useState } from 'react';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import type { PartnerIncomeReport } from '../../../core/api/partner.types';
 import { partnerApi } from '../../../core/api/partnerApi';
+import { KitchenCard, KitchenPage, KitchenState, ScreenHeading, ui } from '../KitchenUI';
+import { earningsLabels, money } from '../operations';
+import { kitchen as c } from '../theme';
 
 export function EarningsScreen() {
   const [report, setReport] = useState<PartnerIncomeReport | null>(null);
+  const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadReport = async (refresh = false) => {
+  const load = useCallback(async (refresh = false) => {
+    setError(false);
     if (refresh) setRefreshing(true);
     else setLoading(true);
-    try {
-      setReport(await partnerApi.getIncomeReport());
-    } catch (error) {
-      Alert.alert('Earnings error', error instanceof Error ? error.message : 'Unable to load income report');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadReport();
+    try { setReport(await partnerApi.getIncomeReport()); }
+    catch { setError(true); }
+    finally { setLoading(false); setRefreshing(false); }
   }, []);
 
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadReport(true)} tintColor="#1f9d68" />}
-    >
-      <Text style={styles.eyebrow}>PARTNER WORKSPACE</Text>
-      <Text style={styles.title}>Earnings</Text>
-      {loading ? <ActivityIndicator color="#1f9d68" /> : report ? (
-        <>
-          <View style={styles.summaryCard}>
-            <Text style={styles.label}>Total partner income</Text>
-            <Text style={styles.total}>₹{report.totalIncome ?? 0}</Text>
-            <View style={styles.monthRow}>
-              <View style={styles.monthCard}>
-                <Text style={styles.label}>This month</Text>
-                <Text style={styles.monthValue}>₹{report.thisMonth ?? 0}</Text>
-              </View>
-              <View style={styles.monthCard}>
-                <Text style={styles.label}>Last month</Text>
-                <Text style={styles.monthValue}>₹{report.lastMonth ?? 0}</Text>
-              </View>
-            </View>
-          </View>
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Last six months</Text>
-            {(report.monthlyBreakdown ?? []).map((month) => (
-              <View key={month.month} style={styles.row}>
-                <View style={styles.rowMain}>
-                  <Text style={styles.rowTitle}>{month.month}</Text>
-                  <Text style={styles.label}>{month.orders} orders · Avg ₹{month.avgOrderValue}</Text>
-                </View>
-                <Text style={styles.rowAmount}>₹{month.revenue}</Text>
-              </View>
-            ))}
+  return <KitchenPage refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={[c.action]} />}>
+    <ScreenHeading title="Earnings" />
+    {loading ? <KitchenState kind="loading" title="Loading earnings" /> : error ?
+      <KitchenState kind="error" title="Earnings couldn’t load" retry={() => void load(true)} /> : report ? <>
+        <KitchenCard dark>
+          <Text style={styles.darkLabel}>{earningsLabels.total}</Text>
+          <Text style={styles.total}>{money(report.totalIncome)}</Text>
+          {!!report.unavailableManagedOrderCount && <Text style={styles.darkLabel}>Totals exclude orders with unavailable agreed food amounts.</Text>}
+          <View style={ui.row}>
+            {[{ label: earningsLabels.current, value: report.thisMonth }, { label: earningsLabels.previous, value: report.lastMonth }].map(period =>
+              <View key={period.label} style={styles.period}>
+                <Text style={styles.darkLabel}>{period.label}</Text>
+                <Text style={styles.periodAmount}>{money(period.value)}</Text>
+              </View>)}
           </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Recent income</Text>
-            {(report.orderBreakdown ?? []).slice(0, 20).map((order) => (
-              <View key={order.orderId} style={styles.row}>
-                <View style={styles.rowMain}>
-                  <Text style={styles.rowTitle}>Order #{order.orderId.slice(0, 8)}</Text>
-                  <Text style={styles.label}>{order.customerName} · {new Date(order.createdAt).toLocaleDateString()}</Text>
-                </View>
-                <Text style={styles.rowAmount}>₹{order.orderIncome}</Text>
+        </KitchenCard>
+        <KitchenCard>
+          <Text accessibilityRole="header" style={ui.heading}>{earningsLabels.breakdown}</Text>
+          {report.monthlyBreakdown?.length ? report.monthlyBreakdown.map(month =>
+            <View key={month.month} style={styles.row}>
+              <View style={styles.detail}>
+                <Text style={styles.label}>{month.month}</Text>
+                <Text style={ui.body}>{month.orders} {month.orders === 1 ? 'order' : 'orders'} · {money(month.avgOrderValue)} average</Text>
               </View>
-            ))}
-            {!report.orderBreakdown?.length && <Text style={styles.body}>No confirmed orders yet.</Text>}
-          </View>
-          <Text style={styles.disclaimer}>Income values come from confirmed-payment orders and use the partner item price returned by RotiHai.</Text>
-        </>
-      ) : (
-        <View style={styles.section}>
-          <Text style={styles.body}>Income report is unavailable. Pull down to retry.</Text>
-        </View>
-      )}
-    </ScrollView>
-  );
+              <Text style={styles.amount}>{money(month.revenue)}</Text>
+            </View>) : <Text style={ui.body}>No monthly income entries yet.</Text>}
+        </KitchenCard>
+        <KitchenCard>
+          <Text accessibilityRole="header" style={ui.heading}>Recent order income</Text>
+          {report.orderBreakdown?.length ? report.orderBreakdown.slice(0, 20).map(order =>
+            <View key={order.orderId} style={styles.row}>
+              <View style={styles.detail}>
+                <Text style={styles.label}>Order #{order.orderId.slice(0, 8)}</Text>
+                <Text style={ui.body}>{new Date(order.createdAt).toLocaleDateString('en-IN')}</Text>
+              </View>
+              <Text style={styles.amount}>{money(order.orderIncome ?? undefined)}</Text>
+            </View>) : <Text style={ui.body}>No confirmed order income yet.</Text>}
+          <Text style={ui.body}>Amounts are based on confirmed-payment orders and partner item prices.</Text>
+        </KitchenCard>
+      </> : <KitchenState kind="empty" title="No earnings report available" />}
+  </KitchenPage>;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f7f7f7',
-  },
-  content: { padding: 20, paddingBottom: 36, gap: 14 },
-  eyebrow: { fontSize: 11, letterSpacing: 0.8, color: '#1f9d68', fontWeight: '800' },
-  title: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#111',
-    marginTop: -8,
-  },
-  body: {
-    color: '#666',
-    fontSize: 16,
-  },
-  summaryCard: { backgroundColor: '#145b3e', borderRadius: 18, padding: 20, gap: 15 },
-  label: { color: '#667085', fontSize: 12 },
-  total: { color: '#fff', fontSize: 34, fontWeight: '800' },
-  monthRow: { flexDirection: 'row', gap: 10 },
-  monthCard: { flex: 1, backgroundColor: 'rgba(255,255,255,0.12)', padding: 12, borderRadius: 12, gap: 6 },
-  monthValue: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  section: { backgroundColor: '#fff', padding: 16, borderRadius: 16, gap: 12 },
-  sectionTitle: { color: '#111827', fontSize: 17, fontWeight: '800' },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderColor: '#f0f1f2' },
-  rowMain: { flex: 1, gap: 4 },
-  rowTitle: { color: '#344054', fontSize: 13, fontWeight: '700' },
-  rowAmount: { color: '#16794d', fontSize: 14, fontWeight: '800' },
-  disclaimer: { color: '#667085', fontSize: 12, lineHeight: 17 },
+  darkLabel: { color: '#f4ded0', fontWeight: '700', fontSize: 13 },
+  total: { color: c.surface, fontSize: 34, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  period: { flexGrow: 1, flexBasis: 110, backgroundColor: '#533d30', padding: 12, borderRadius: 10, gap: 4 },
+  periodAmount: { color: c.surface, fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingTop: 9, borderTopWidth: 1, borderColor: c.border },
+  detail: { flexGrow: 1, flexBasis: 130 },
+  label: { color: c.ink, fontWeight: '700' },
+  amount: { color: c.ink, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
