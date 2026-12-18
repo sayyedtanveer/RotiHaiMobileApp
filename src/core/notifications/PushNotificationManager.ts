@@ -11,7 +11,7 @@ import { createOrderAlarmChannel } from './orderAlarm';
 const projectId = appConfig.expo.extra.eas.projectId;
 const endpoint = '/api/partner/mobile/push/devices';
 const key = 'chef_push_registration';
-type Binding = { registrationId: string; revocationSecret: string; token: string; chefId: string };
+type Binding = { alarmChannelVersion?: number; registrationId: string; revocationSecret: string; token: string; chefId: string };
 const queueKey = 'chef_pending_revocations';
 let generation = 0;
 let storageWork = Promise.resolve();
@@ -44,12 +44,21 @@ let pending: Promise<void> | undefined;
 export const pushConfigured = !sharedUsbTestMode && Boolean(projectId);
 export const kitchenOrderVibration = [0, 200, 120, 250];
 
-export function enablePartnerAlerts() {
-  if (!pending) pending = register().finally(() => { pending = undefined; });
+export async function customAlarmEnabled() {
+  const raw = await secureStore.getItem(key);
+  const session = await TokenManager.getSession();
+  if (!session?.chefId || !raw?.startsWith('{')) return false;
+  const binding: Binding = JSON.parse(raw);
+  return binding.chefId === session.chefId && binding.alarmChannelVersion === 2;
+}
+
+export function enablePartnerAlerts(custom?: boolean) {
+  if (pending && custom !== undefined) return pending.then((): Promise<void> => enablePartnerAlerts(custom));
+  if (!pending) pending = register(custom).finally(() => { pending = undefined; });
   return pending;
 }
 
-async function register() {
+async function register(custom?: boolean) {
   const started = generation;
   const session = await TokenManager.getSession();
   if (!session?.chefId) throw new Error('Sign in to your kitchen first.');
@@ -64,7 +73,8 @@ async function register() {
       vibrationPattern: kitchenOrderVibration,
     });
   }
-  await createOrderAlarmChannel(Notifications);
+  const useAlarm = Platform.OS === 'android' && (custom ?? await customAlarmEnabled());
+  await createOrderAlarmChannel(Notifications, useAlarm);
   let permission = await Notifications.getPermissionsAsync();
   if (permission.status !== 'granted' && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
   if (permission.status !== 'granted') throw new Error('Allow notifications in your phone settings to enable order alerts.');
@@ -72,7 +82,7 @@ async function register() {
   // Retire any previous login's binding before the server can reuse it.
   await retryRevocations();
   if (started !== generation) return;
-  const {data} = await axios.post<Binding>(ENV.API_BASE_URL + endpoint, {token, projectId, platform: Platform.OS}, {
+  const {data} = await axios.post<Binding>(ENV.API_BASE_URL + endpoint, {token, projectId, platform: Platform.OS, alarmChannelVersion: useAlarm ? 2 : 1}, {
     timeout: 15000, headers: {Authorization: 'Bearer ' + session.accessToken},
   });
   if (!data.registrationId || !data.revocationSecret) throw new Error('Incomplete push registration.');
