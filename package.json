@@ -30,7 +30,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "build:android:apk": "npx eas-cli build --platform android --profile preview",
-    "test": "node --test tests/partner.test.cjs tests/reassignment-proposal.cjs tests/push.test.cjs tests/partner-operations.test.cjs tests/direct-billing.test.cjs"
+    "test": "node --test tests/partner.test.cjs tests/reassignment-proposal.cjs tests/push.test.cjs tests/partner-operations.test.cjs tests/direct-billing.test.cjs tests/direct-setup.test.cjs"
   },
   "private": true
 }
