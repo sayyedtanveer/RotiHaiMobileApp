@@ -63,6 +63,12 @@ module.exports = (ctx) => {
 
     android:{...base.android,package:qaId,googleServicesFile},
     ios:{...base.ios,bundleIdentifier:qaId},
-    updates:{enabled:false}
+    runtimeVersion: 'qa-partner-native-1',
+    updates: {
+      enabled: true,
+      url: 'https://u.expo.dev/eb26d7d6-9919-4cac-bf1e-d13a74872f65',
+      requestHeaders: { 'expo-channel-name': 'qa' },
+      fallbackToCacheTimeout: 0
+    }
   };
 };
