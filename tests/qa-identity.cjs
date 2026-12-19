@@ -14,7 +14,7 @@ assert.equal(app.updates.enabled,true);
 assert.equal(app.extra.eas.projectId,'eb26d7d6-9919-4cac-bf1e-d13a74872f65');
 assert.equal(app.updates.url,'https://u.expo.dev/'+app.extra.eas.projectId);
 assert.equal(app.updates.requestHeaders['expo-channel-name'],profile.channel);
-assert.equal(app.runtimeVersion.policy,'fingerprint');
+assert.equal(app.runtimeVersion,'qa-partner-native-1');
 assert.equal(app.updates.fallbackToCacheTimeout,0);
 process.env.EXPO_PUBLIC_API_BASE_URL='https://invalid.example';
 assert.throws(load,/Invalid QA origins/);
