@@ -524,3 +524,7 @@ EXPO_PUBLIC_WS_BASE_URL=wss://your-api-host
 ## License
 
 See LICENSE file for details.
+
+## RH-1 engineering workflow
+
+See [developer onboarding](CONTRIBUTING.md) and [security reporting](SECURITY.md). Only reviewed QA changes may be promoted.
