@@ -6,6 +6,8 @@ import { partnerApi } from '../../../core/api/partnerApi';
 import { KitchenCard, KitchenPage, KitchenState, ScreenHeading, ui } from '../KitchenUI';
 import { earningsLabels, money } from '../operations';
 import { kitchen as c } from '../theme';
+import { ENV } from '../../../core/config/env';
+import { DirectBill } from './DirectBill';
 
 export function EarningsScreen() {
   const [report, setReport] = useState<PartnerIncomeReport | null>(null);
@@ -26,6 +28,7 @@ export function EarningsScreen() {
 
   return <KitchenPage refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={[c.action]} />}>
     <ScreenHeading title="Earnings" />
+    {ENV.API_BASE_URL === 'https://rotihai-main-uzjl.onrender.com' && <DirectBill/>}
     {loading ? <KitchenState kind="loading" title="Loading earnings" /> : error ?
       <KitchenState kind="error" title="Earnings couldn’t load" retry={() => void load(true)} /> : report ? <>
         <KitchenCard dark>

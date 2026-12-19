@@ -1,5 +1,13 @@
 {
   "build": {
+    "qa": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "qa",
+        "EXPO_PUBLIC_API_BASE_URL": "https://rotihai-main-uzjl.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://rotihai-main-uzjl.onrender.com"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "environment": "preview",
