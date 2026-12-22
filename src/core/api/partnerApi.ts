@@ -3,6 +3,9 @@ import type { PartnerChefStatus, PartnerDashboardMetrics, PartnerDeliveryCommand
 import type { PartnerSubscription, PartnerSubscriptionDeliveryLog } from './subscription.types';
 
 export const partnerApi = {
+  commissionInvoices(){
+    return apiClient.get<{rows:{id:string;order_id:string;invoice_number:string;gstPaise:number;totalPaise:number}[]}>('/api/partner/business-invoices');
+  },
   async getDashboardMetrics() {
     return apiClient.get<PartnerDashboardMetrics>('/api/partner/dashboard/metrics');
   },
