@@ -2,7 +2,8 @@ import { Linking } from 'react-native';
 import { apiClient } from '../api/ApiClient';
 import { ENV } from '../config/env';
 
-const webOrigin = process.env.EXPO_PUBLIC_PARTNER_WEB_URL?.trim();
+const qaBuild = ENV.APP_ENV === 'qa';
+const webOrigin = (qaBuild ? process.env.EXPO_PUBLIC_WEB_BASE_URL : process.env.EXPO_PUBLIC_PARTNER_WEB_URL)?.trim();
 
 function applicationUrl() {
   if (!webOrigin) return null;
@@ -11,7 +12,7 @@ function applicationUrl() {
     const local = ENV.APP_ENV === 'development' &&
       ['localhost', '127.0.0.1', '10.0.2.2'].includes(origin.hostname) && origin.protocol === 'http:';
     if (origin.username || origin.password || (origin.protocol !== 'https:' && !local)) return null;
-    return new URL('/business-application?from=app', origin.origin);
+    return new URL(qaBuild ? '/business-application' : '/business-application?from=app', origin.origin);
   } catch { return null; }
 }
 
