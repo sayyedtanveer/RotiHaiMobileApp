@@ -5,7 +5,7 @@
   "dependencies": {
     "@react-navigation/bottom-tabs": "^7.4.7",
     "@react-navigation/native": "^7.1.17",
-    "axios": "^1.12.2",
+    "axios": "^1.22.0",
     "expo": "~58.0.23",
     "expo-audio": "~58.0.11",
     "expo-build-properties": "~58.0.12",
