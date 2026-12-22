@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 
 import axios from 'axios';
 import appConfig from '../../../app.json';
-import { ENV, sharedUsbTestMode } from '../config/env';
+import { ENV, partnerDirectQaEnabled, sharedUsbTestMode } from '../config/env';
 import { TokenManager } from '../auth/TokenManager';
 import { secureStore } from '../storage/secureStore';
 import { createOrderAlarmChannel } from './orderAlarm';
@@ -45,6 +45,7 @@ export const pushConfigured = !sharedUsbTestMode && Boolean(projectId);
 export const kitchenOrderVibration = [0, 200, 120, 250];
 
 export async function customAlarmEnabled() {
+  if (!partnerDirectQaEnabled || Platform.OS !== 'android') return false;
   const raw = await secureStore.getItem(key);
   const session = await TokenManager.getSession();
   if (!session?.chefId || !raw?.startsWith('{')) return false;
@@ -73,7 +74,8 @@ async function register(custom?: boolean) {
       vibrationPattern: kitchenOrderVibration,
     });
   }
-  const useAlarm = Platform.OS === 'android' && (custom ?? await customAlarmEnabled());
+  const versionedAlarm = partnerDirectQaEnabled && Platform.OS === 'android';
+  const useAlarm = versionedAlarm && (custom ?? await customAlarmEnabled());
   await createOrderAlarmChannel(Notifications, useAlarm);
   let permission = await Notifications.getPermissionsAsync();
   if (permission.status !== 'granted' && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
@@ -82,7 +84,10 @@ async function register(custom?: boolean) {
   // Retire any previous login's binding before the server can reuse it.
   await retryRevocations();
   if (started !== generation) return;
-  const {data} = await axios.post<Binding>(ENV.API_BASE_URL + endpoint, {token, projectId, platform: Platform.OS, alarmChannelVersion: useAlarm ? 2 : 1}, {
+  const {data} = await axios.post<Binding>(ENV.API_BASE_URL + endpoint, {
+    token, projectId, platform: Platform.OS,
+    ...(versionedAlarm ? { alarmChannelVersion: useAlarm ? 2 : 1 } : {}),
+  }, {
     timeout: 15000, headers: {Authorization: 'Bearer ' + session.accessToken},
   });
   if (!data.registrationId || !data.revocationSecret) throw new Error('Incomplete push registration.');

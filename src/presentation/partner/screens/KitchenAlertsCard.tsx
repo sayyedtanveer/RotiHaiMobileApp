@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Device from 'expo-device';
+import { partnerDirectQaEnabled } from '../../../core/config/env';
 import { kitchen as c } from '../theme';
 import { customAlarmEnabled, enablePartnerAlerts, hasPartnerAlertRegistration, pushConfigured } from '../../../core/notifications/PushNotificationManager';
 
@@ -92,7 +93,7 @@ export function KitchenAlertsCard({ disabled }: { disabled: boolean }) {
         </View>
       </View>
       <Text style={s.body}>{copy[1]}</Text>
-      {status === 'ready' && Platform.OS === 'android' ? (
+      {status === 'ready' && partnerDirectQaEnabled && Platform.OS === 'android' ? (
         <>
           <Text style={s.body}>New orders use {alarm ? 'the kitchen alarm' : 'your original notification channel'}. Android sound settings still apply.</Text>
           <Pressable accessibilityRole="button" disabled={saving || disabled} style={s.button} onPress={() => void changeSound()}>
