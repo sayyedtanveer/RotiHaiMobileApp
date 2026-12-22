@@ -533,6 +533,10 @@ See LICENSE file for details.
 
 See [developer onboarding](CONTRIBUTING.md) and [security reporting](SECURITY.md). Only reviewed QA changes may be promoted.
 
+## RotiHai Direct on QA
+
+The QA Partner app shows **WhatsApp Business** under More. It uses the existing authenticated Direct API to request a test connection, track approval, share an available order link, and pause ordering when authorized. **Earnings** also shows the Direct monthly statement and invoice previews separately from issued GST invoices. The QA Android alert settings can opt into the versioned kitchen channel when the server acknowledges it. The app continues to support standard password sign-in and Partner earnings.
+
 ## QA Android updates
 
 The QA sign-in screen offers **Register as Partner** and **Continue Existing Application**. Both open the hosted QA application using the web origin in the `qa` build profile. Applicants complete phone verification, documents and agreement acceptance in the browser. Existing partners still sign in from the app.

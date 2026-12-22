@@ -24,6 +24,7 @@ export type PartnerOrderItem = {
 
 /** Sanitized by GET /api/partner/orders; customer contact and address are omitted by the backend. */
 export type PartnerOrder = {
+  orderSource?: string;
   id: string;
   customerName: string;
   items: PartnerOrderItem[];
