@@ -117,6 +117,7 @@ export function OrdersScreen({ route, navigation }: BottomTabScreenProps<Kitchen
               <StatusBadge label={kitchenOrderLabel(order) ?? statuses[order.status] ?? 'Status unavailable'} positive={kitchenOrderReady(order) || order.status === 'delivered'} />
             </View>
             {!Number.isNaN(date.getTime()) ? <Text style={ui.body}>{date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text> : null}
+            {order.orderSource === 'WHATSAPP' && <Text style={styles.note}>WhatsApp · RotiHai Direct</Text>}
             {schedule.length ? <Text style={styles.note}>Scheduled Delivery · {schedule.join(' · ')}</Text> : null}
             {items.length ? <Text numberOfLines={2} style={styles.summary}>{items.map(item => item.name + ' × ' + item.quantity).join(' · ')}</Text> : null}
             <Text style={ui.body}>{quantity} {quantity === 1 ? 'item' : 'items'} · Payment {order.paymentStatus.replaceAll('_', ' ')}</Text>

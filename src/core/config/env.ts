@@ -8,5 +8,6 @@ export const ENV = {
 };
 
 export const isDevelopment = ENV.APP_ENV === 'development';
+export const partnerDirectQaEnabled = ENV.APP_ENV === 'qa';
 
 export const sharedUsbTestMode = typeof __DEV__ !== 'undefined' && __DEV__ && /^http:\/\/(?:127\.0\.0\.1|localhost):5173$/.test(apiBaseUrl);
