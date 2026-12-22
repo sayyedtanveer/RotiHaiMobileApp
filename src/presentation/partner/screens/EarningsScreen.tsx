@@ -8,6 +8,7 @@ import { earningsLabels, money } from '../operations';
 import { kitchen as c } from '../theme';
 
 export function EarningsScreen() {
+  const [invoices,setInvoices]=useState<Awaited<ReturnType<typeof partnerApi.commissionInvoices>>['rows']|null>();
   const [report, setReport] = useState<PartnerIncomeReport | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -22,7 +23,13 @@ export function EarningsScreen() {
     finally { setLoading(false); setRefreshing(false); }
   }, []);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    let active=true;
+    setInvoices(undefined);
+    void load();
+    partnerApi.commissionInvoices().then(result=>{if(active)setInvoices(result.rows)}).catch(()=>{if(active)setInvoices(null)});
+    return ()=>{active=false};
+  }, [load]));
 
   return <KitchenPage refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={[c.action]} />}>
     <ScreenHeading title="Earnings" />
@@ -64,6 +71,11 @@ export function EarningsScreen() {
           <Text style={ui.body}>Amounts are based on confirmed-payment orders and partner item prices.</Text>
         </KitchenCard>
       </> : <KitchenState kind="empty" title="No earnings report available" />}
+  {invoices===null?<Text style={ui.body}>Commission invoices unavailable. Reopen Earnings to retry.</Text>:invoices?.length?<KitchenCard>
+      <Text style={ui.heading}>Issued commission invoices</Text>
+      {invoices.map(row=><View key={row.id}><Text style={ui.body}>{row.invoice_number} · Order #{row.order_id.slice(0,8)}</Text>
+      <Text style={ui.body}>Invoice ₹{(row.totalPaise/100).toFixed(2)} · GST ₹{(row.gstPaise/100).toFixed(2)}</Text></View>)}
+    </KitchenCard>:null}
   </KitchenPage>;
 }
 
