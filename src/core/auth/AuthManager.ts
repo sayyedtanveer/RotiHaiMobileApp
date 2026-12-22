@@ -4,7 +4,22 @@ import type { AuthSession, LoginRequest, LoginResponse } from './auth.types';
 
 export class AuthManager {
   static async login(credentials: LoginRequest): Promise<AuthSession> {
-    const response = await apiClient.post<LoginResponse>('/api/partner/auth/login', credentials);
+    return this.saveSignIn(await apiClient.post<LoginResponse>('/api/partner/auth/login', credentials));
+  }
+
+  static emailCodeAvailable() {
+    return apiClient.get<{ available: boolean }>('/api/partner/auth/email-code');
+  }
+
+  static requestEmailCode(email: string, setup?: { identifier: string; password: string }) {
+    return apiClient.post<{ challenge: string }>('/api/partner/auth/email-code', { email, ...(setup ? { setup } : {}) });
+  }
+
+  static async loginWithEmailCode(challenge: string, code: string): Promise<AuthSession> {
+    return this.saveSignIn(await apiClient.post<LoginResponse>('/api/partner/auth/email-code/verify', { challenge, code }));
+  }
+
+  private static async saveSignIn(response: LoginResponse): Promise<AuthSession> {
     const identity = response.partner ?? response.user;
 
     if (!response.accessToken || !identity?.chefId || !(response.partner?.id ?? response.user?.partnerId)) throw new Error('Incomplete partner identity. Please sign in again.');

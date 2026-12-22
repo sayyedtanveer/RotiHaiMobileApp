@@ -12,6 +12,10 @@ A partner-first Expo mobile application for the RotiHai food delivery platform. 
 - [Current Status](#current-status)
 - [Getting Started](#getting-started)
 
+## Partner email sign-in
+
+When enabled on the QA API, **Sign in with email code** uses the account's verified email and opens the same Partner session as password sign-in. **Set up email sign-in** verifies the account password and sends a code to the registered address once. Applications awaiting activation can use **Continue Existing Application** to access the application separately.
+
 ## Tech Stack
 
 - **Framework:** Expo + React Native + TypeScript

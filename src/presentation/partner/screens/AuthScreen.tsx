@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
@@ -16,12 +16,34 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [emailAvailable, setEmailAvailable] = useState(false);
+  const [method, setMethod] = useState<'password' | 'email' | 'setup'>('password');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [challenge, setChallenge] = useState('');
   const passwordField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const submitting = useRef(false);
 
+  useEffect(() => {
+    if (!ENV.API_BASE_URL) return;
+    let mounted = true;
+    void AuthManager.emailCodeAvailable().then(result => {
+      if (mounted) setEmailAvailable(result.available);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  function chooseMethod(next: typeof method) {
+    setMethod(next);
+    setChallenge('');
+    setCode('');
+    setPassword('');
+    setError('');
+  }
+
   async function signIn() {
     if (submitting.current) return;
-    if (!username.trim() || !password) {
+    if (method === 'password' && (!username.trim() || !password)) {
       setError(!username.trim() ? 'Enter your username.' : 'Enter your password.');
       return;
     }
@@ -29,11 +51,30 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
       setError('Sign-in is unavailable in this build.');
       return;
     }
+    if (method !== 'password' && (challenge ? !/^\d{6}$/.test(code) : !email.trim())) {
+      setError(challenge ? 'Enter the six-digit email code.' : 'Enter your email address.');
+      return;
+    }
+    if (method === 'setup' && !challenge && (!username.trim() || !password)) {
+      setError('Enter your Partner username and account password to set up email sign-in.');
+      return;
+    }
     submitting.current = true;
     setLoading(true);
     setError('');
     try {
-      await AuthManager.login({username: username.trim(), password});
+      if (method === 'password') {
+        await AuthManager.login({ username: username.trim(), password });
+      } else if (challenge) {
+        await AuthManager.loginWithEmailCode(challenge, code);
+      } else {
+        const result = await AuthManager.requestEmailCode(email.trim(), method === 'setup'
+          ? { identifier: username.trim(), password }
+          : undefined);
+        setChallenge(result.challenge);
+        setPassword('');
+        return;
+      }
       onAuthenticated();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not sign in. Try again.');
@@ -64,6 +105,8 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 
           <View style={s.card}>
             <Text accessibilityRole="header" style={s.title}>Sign in</Text>
+            {method === 'setup' && !challenge && <Text style={s.label}>Confirm your account password once to verify your registered email.</Text>}
+            {(method === 'password' || (method === 'setup' && !challenge)) && <>
             <Text style={s.label}>Username</Text>
             <TextInput
               accessibilityLabel="Username" editable={!loading} onFocus={() => setFocused("username")} onBlur={() => setFocused(null)} value={username} onChangeText={setUsername}
@@ -84,14 +127,41 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
                 <Text style={s.toggleText}>{visible ? 'Hide' : 'Show'}</Text>
               </Pressable>
             </View>
+            </>}
+            {method !== 'password' && (challenge ? <>
+              <Text style={s.label} accessibilityLiveRegion="polite">{method === 'setup'
+                ? 'Check your inbox for a six-digit code.'
+                : 'If this email is set up for sign-in, you’ll receive a six-digit code.'}</Text>
+              <TextInput accessibilityLabel="Email code" style={s.input} keyboardType="number-pad" autoComplete="one-time-code"
+                editable={!loading} maxLength={6} value={code} onChangeText={setCode} returnKeyType="go" onSubmitEditing={signIn} />
+            </> : <>
+              <Text style={s.label}>Email address</Text>
+              <TextInput accessibilityLabel="Email address" style={s.input} keyboardType="email-address" autoComplete="email"
+                autoCapitalize="none" autoCorrect={false} editable={!loading} value={email} onChangeText={setEmail} />
+            </>)}
             {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
             <Pressable accessibilityRole="button" accessibilityState={{busy:loading,disabled:loading}}
               disabled={loading} onPress={signIn}
               style={({pressed}) => [s.button, (pressed || loading) && {opacity:0.8}]}>
               {loading && <ActivityIndicator color="#fff" />}
-              <Text style={s.buttonText}>{loading ? 'Signing in…' : 'Login to Dashboard'}</Text>
+              <Text style={s.buttonText}>{loading ? 'Please wait…' : method === 'password' ? 'Login to Dashboard'
+                : challenge ? 'Verify code and sign in' : 'Send email code'}</Text>
               {!loading && <Text accessible={false} style={s.arrow}>→</Text>}
             </Pressable>
+            {emailAvailable && <View style={s.setup}>
+              {method === 'password' ? <Pressable accessibilityRole="button" disabled={loading} style={s.emailAction}
+                onPress={() => chooseMethod('email')}><Text style={s.toggleText}>Sign in with email code</Text></Pressable>
+                : <>
+                  {challenge ? <Pressable accessibilityRole="button" disabled={loading} style={s.emailAction}
+                    onPress={() => chooseMethod(method)}><Text style={s.toggleText}>Change email or request a new code</Text></Pressable>
+                    : <Pressable accessibilityRole="button" disabled={loading} style={s.emailAction}
+                      onPress={() => chooseMethod(method === 'setup' ? 'email' : 'setup')}>
+                      <Text style={s.toggleText}>{method === 'setup' ? 'Use a verified email' : 'Set up email sign-in'}</Text>
+                    </Pressable>}
+                  <Pressable accessibilityRole="button" disabled={loading} style={s.emailAction}
+                    onPress={() => chooseMethod('password')}><Text style={s.toggleText}>Sign in with password</Text></Pressable>
+                </>}
+            </View>}
             {partnerApplicationAvailable && <View style={s.setup}>
               {(['start', 'resume'] as const).map(action => <Pressable key={action} accessibilityRole="button"
                 style={({pressed}) => [s.button, s.setupButton, action === 'resume' && s.setupSecondary, pressed && { opacity: 0.85 }]}
@@ -141,6 +211,7 @@ const s = StyleSheet.create({
   button: { marginTop: 18, minHeight: 52, flexDirection: 'row', gap: 10, backgroundColor: c.action, borderRadius: 12, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 8 },
   buttonText: { color: '#fff', fontWeight: '800', fontSize: 15, flexShrink: 1, textAlign: 'center' },
   setup: { borderTopWidth: 1, borderTopColor: '#eedbd1', paddingTop: 12, marginTop: 16, gap: 8 },
+  emailAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   setupButton: { backgroundColor: '#a92c15', borderRadius: 14, marginTop: 0 },
   setupSecondary: { backgroundColor: '#fff8f2', borderWidth: 1, borderColor: '#e8c6b9' },
   setupSecondaryText: { color: '#8a271e' },
