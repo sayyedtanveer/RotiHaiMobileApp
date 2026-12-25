@@ -56,7 +56,7 @@ export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')
    <Text style={s.action}>STEP {step} OF 4</Text>
    <Text style={s.heading}>{['Connect your hotel','Check approval','Prepare your menu','Manage orders'][step-1]}</Text>
    {!hotel?<><Text style={s.body}>{mock?'You need an active, verified hotel. Request a test number, then ask Admin to enable it.':'Sign in to the Partner Dashboard and open WhatsApp Commerce. Only the owner should authorize the number.'}</Text>
-    {canRequest?button('Request WhatsApp setup',()=>confirm()):button('Open Partner Dashboard ↗',web)}</>:<>
+    {canRequest?button(mock?'Request test connection':'Request WhatsApp setup',()=>confirm()):button('Open Partner Dashboard ↗',web)}</>:<>
     {!mock&&!hotel.verified&&<><Text style={s.body}>Already using the Business app? Choose Coexistence in the browser. Stop if asked to remove your number.</Text>{button('Verify number in browser ↗',web)}</>}
     {!active&&<Text style={s.body}>Ask Admin to open RotiHai Direct → Hotel onboarding and review {hotel.name}. Refresh here after approval.</Text>}
     {active&&!hotel.config?.ordering&&<Text style={s.body}>Check prices and stock, then ask Admin to enable Show menu and prices.</Text>}
