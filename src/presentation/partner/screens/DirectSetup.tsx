@@ -6,8 +6,8 @@ import {apiClient} from '../../../core/api/ApiClient';
 import {KitchenPage,KitchenCard} from '../KitchenUI';
 import {DirectBill} from './DirectBill';
 
-type Hotel={id:string;name:string;status:string;verified:boolean;url:string|null;options:{mode:string};config?:{ordering:boolean}};
-type Data={hotels:Hotel[];mockEnrollment:boolean};
+type Hotel={id:string;name:string;status:string;verified:boolean;provider?:"mock"|"meta_qa";displayNumber?:string|null;url:string|null;options:{mode:string};config?:{ordering:boolean}};
+type Data={hotels:Hotel[];mockEnrollment:boolean;metaEnrollment?:boolean};
 const root='/api/partner/whatsapp/commerce';
 const portal='https://rotihai-qa-frontend.onrender.com/partner/dashboard';
 export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')=>void}){
@@ -25,11 +25,12 @@ export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')
  },[retry]));
  const hotel=data?.hotels.find(h=>h.status!=='revoked');
  const mock=data?.mockEnrollment;
+ const canRequest=mock||data?.metaEnrollment;
  const active=hotel?.status==='active';
  const step=!hotel?1:!active?2:!hotel.config?.ordering?3:4;
  const web=()=>Linking.openURL(portal).catch(()=>fail('Open the QA Partner Dashboard in your browser.'));
  function confirm(pause?:Hotel){
-  Alert.alert(pause?'Pause WhatsApp orders?':'Request a test connection?',
+  Alert.alert(pause?'Pause WhatsApp orders?':'Request WhatsApp setup?',
    pause?'New WhatsApp orders will stop for '+pause.name+'. Only Admin can resume them.':'Confirm you manage this hotel. QA will use a test number. No customer messages will be sent.',
    [{text:'Cancel',style:'cancel'},{text:pause?'Pause orders':'Request setup',onPress:async()=>{
     lock(true);fail('');
@@ -47,13 +48,15 @@ export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')
    <Text style={s.title}>{hotel?.name||'WhatsApp Business'}</Text>
    <Text style={s.light}>{!data?'Check connection status':!hotel?'Set up WhatsApp ordering':hotel.status==='paused'?'Paused · Ask Admin to resume':!active?'Waiting for approval':step===3?'Menu setup needed':'Ordering enabled · QA'}</Text>
   </View>
+  {hotel?.provider==='mock'&&<Text style={s.body}>Mock connection</Text>}
+  {hotel?.provider==='meta_qa'&&<Text style={s.body}>Meta QA{hotel.displayNumber?' · '+hotel.displayNumber:''} · {hotel.verified?'Number verified':'Number verification pending'}</Text>}
   {!!error&&<Text accessibilityRole="alert" style={s.body}>{error}</Text>}
   {!data&&!error&&<Text style={s.body}>Checking your hotel…</Text>}
   {data&&<KitchenCard>
    <Text style={s.action}>STEP {step} OF 4</Text>
    <Text style={s.heading}>{['Connect your hotel','Check approval','Prepare your menu','Manage orders'][step-1]}</Text>
    {!hotel?<><Text style={s.body}>{mock?'You need an active, verified hotel. Request a test number, then ask Admin to enable it.':'Sign in to the Partner Dashboard and open WhatsApp Commerce. Only the owner should authorize the number.'}</Text>
-    {mock?button('Request test connection',()=>confirm()):button('Open Partner Dashboard ↗',web)}</>:<>
+    {canRequest?button(mock?'Request test connection':'Request WhatsApp setup',()=>confirm()):button('Open Partner Dashboard ↗',web)}</>:<>
     {!mock&&!hotel.verified&&<><Text style={s.body}>Already using the Business app? Choose Coexistence in the browser. Stop if asked to remove your number.</Text>{button('Verify number in browser ↗',web)}</>}
     {!active&&<Text style={s.body}>Ask Admin to open RotiHai Direct → Hotel onboarding and review {hotel.name}. Refresh here after approval.</Text>}
     {active&&!hotel.config?.ordering&&<Text style={s.body}>Check prices and stock, then ask Admin to enable Show menu and prices.</Text>}
