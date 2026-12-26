@@ -7,7 +7,7 @@ import {apiClient} from '../../../core/api/ApiClient';
 import {KitchenPage,KitchenCard} from '../KitchenUI';
 import {DirectBill} from './DirectBill';
 
-type Hotel={id:string;name:string;status:string;verified:boolean;provider?:"mock"|"meta_qa";displayNumber?:string|null;url:string|null;options:{mode:string};config?:{ordering:boolean}};
+type Hotel={id:string;name:string;status:string;verified:boolean;provider?:"mock"|"meta_qa";displayNumber?:string|null;url:string|null;options:{mode:string};config?:{ordering:boolean};menuSync?:{message:string;last?:string}};
 type Data={hotels:Hotel[];mockEnrollment:boolean;metaEnrollment?:boolean};
 const root='/api/partner/whatsapp/commerce';
 const portal='https://rotihai-qa-frontend.onrender.com/partner/dashboard';
@@ -69,6 +69,12 @@ export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')
    </>}
   </KitchenCard>}
   {active&&hotel&&<DirectInbox key={hotel.id} connection={hotel.id}/>}
+  {active&&hotel?.menuSync&&<KitchenCard>
+   <Text style={s.heading}>WhatsApp menu</Text>
+   <Text style={s.body}>{hotel.menuSync.message}</Text>
+   {!!hotel.menuSync.last&&<Text style={s.body}>Last successful check · {new Date(hotel.menuSync.last).toLocaleString()}</Text>}
+   <Text style={s.body}>Manage items and prices in your regular menu.</Text>
+  </KitchenCard>}
   {button('Refresh status',()=>refresh(v=>v+1))}
   <KitchenCard>
    <Text style={s.heading}>Hotel settings</Text>

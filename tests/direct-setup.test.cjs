@@ -25,6 +25,9 @@ test('Direct setup requests a mock connection, waits for approval and restricts 
  const h={id:'a',name:'A',status:'pending',config:{ordering:true}};
  data.hotels=[h];assert.match(await load(),/Waiting for approval/);
  h.status='active';assert.match(await load(),/View orders/);buttons['View orders']();assert.equal(screen,'Orders');
+ h.menuSync={message:"Catalog checked",last:"2026-12-24T00:00:00Z"};
+ const synced=await load();assert.match(synced,/Catalog checked/);assert.match(synced,/Last successful check/);
+ delete h.menuSync;assert.doesNotMatch(await load(),/Last successful check/);
  buttons['Pause WhatsApp orders']();await confirm();assert.equal(writes[1][1].status,'paused');
  h.status='paused';const paused=await load();assert.match(paused,/Ask Admin to resume/);assert.doesNotMatch(paused,/Pause WhatsApp orders/);
 });
