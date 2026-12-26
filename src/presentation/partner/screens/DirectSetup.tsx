@@ -1,3 +1,4 @@
+import {DirectInbox} from './DirectInbox';
 import React,{useCallback,useState} from 'react';
 import {Alert,Linking,Pressable,Share,StyleSheet,Text,View} from 'react-native';
 import {uuid} from 'expo-modules-core';
@@ -67,6 +68,7 @@ export function DirectSetup({go}:{go:(key:'Menu'|'Orders'|'delivery'|'earnings')
     </>}
    </>}
   </KitchenCard>}
+  {active&&hotel&&<DirectInbox key={hotel.id} connection={hotel.id}/>}
   {button('Refresh status',()=>refresh(v=>v+1))}
   <KitchenCard>
    <Text style={s.heading}>Hotel settings</Text>
