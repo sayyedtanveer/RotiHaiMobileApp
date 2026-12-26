@@ -14,7 +14,7 @@ test('Direct setup requests a mock connection, waits for approval and restricts 
  },useCallback:f=>f,useState(v){const n=i++;if(!(n in state))state[n]=v;return[state[n],x=>state[n]=typeof x==='function'?x(state[n]):x]}};
  const modules={react:{default:react,...react},'react-native':{StyleSheet:{create:x=>x},Alert:{alert:(_,msg,actions)=>confirm=actions[1].onPress}},
  'expo-modules-core':{uuid:{v4:()=> 'fixture'}},'@react-navigation/native':{useFocusEffect:f=>focus=f},
- '../../../core/api/ApiClient':{apiClient:{get:async()=>data,post:async(...args)=>writes.push(args)}},'../KitchenUI':{},'./DirectBill':{}};
+ '../../../core/api/ApiClient':{apiClient:{get:async()=>data,post:async(...args)=>writes.push(args)}},'../KitchenUI':{},'./DirectInbox':{},'./DirectBill':{}};
  const out={};
  new Function('require','exports',js)(key=>modules[key],out);
  function render(){i=0;return out.DirectSetup({go:s=>screen=s})}
@@ -27,4 +27,33 @@ test('Direct setup requests a mock connection, waits for approval and restricts 
  h.status='active';assert.match(await load(),/View orders/);buttons['View orders']();assert.equal(screen,'Orders');
  buttons['Pause WhatsApp orders']();await confirm();assert.equal(writes[1][1].status,'paused');
  h.status='paused';const paused=await load();assert.match(paused,/Ask Admin to resume/);assert.doesNotMatch(paused,/Pause WhatsApp orders/);
+});
+
+test('Partner inbox scopes requests, claims with current version and only offers replies to owner',async()=>{
+ const src=fs.readFileSync(require.resolve('../src/presentation/partner/screens/DirectInbox.tsx'),'utf8');
+ const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
+ const state=[],writes=[],buttons={};
+ let i,focus;
+ const row={id:'chat',connection_id:'A',version:2,support_available:true};
+ const react={createElement(type,p,...children){
+  if(typeof type==='function')return type(p);
+  if(p?.onPress)buttons[p.title]=p.onPress;
+  return children.flat().join('');
+ },useCallback:f=>f,useState(v){const n=i++;if(!(n in state))state[n]=v;return[state[n],x=>state[n]=x]},
+ useRef(v){const n=i++;return state[n]??={current:v}}};
+ const modules={react:{default:react,...react},'react-native':{},'expo-modules-core':{uuid:{v4:()=> 'fixture'}},
+ '@react-navigation/native':{useFocusEffect:f=>focus=f},'../KitchenUI':{},
+ '../../../core/api/ApiClient':{apiClient:{get:async()=>({sessions:[row,{...row,id:'other',connection_id:'B'}]}),
+ post:async(...args)=>{writes.push(args);Object.assign(row,{version:3,mine:true,claimed:true,question:'Hello'})}}}};
+ const out={};
+ new Function('require','exports',js)(key=>modules[key],out);
+ function render(){i=0;return out.DirectInbox({connection:'A'})}
+ render();const cleanup=focus();
+ try{
+  await Promise.resolve();assert.doesNotMatch(render(),/other/);assert.equal(buttons['Send reply'],undefined);
+  await buttons['Take chat']();assert.equal(writes[0][0],'/api/partner/whatsapp/journeys/chat/handoff');
+  assert.equal(writes[0][1].version,2);assert.equal(writes[0][1].action,'claim');
+  assert.match(render(),/Hello/);assert.ok(buttons['Send reply']);
+  await buttons['Return to bot']();assert.equal(writes[1][1].action,'resume');assert.equal(writes[1][1].version,3);
+ }finally{cleanup()}
 });
